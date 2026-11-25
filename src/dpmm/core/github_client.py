@@ -27,6 +27,8 @@ _REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _CACHE_LOCKS_GUARD = threading.Lock()
 _CACHE_LOCKS: dict[str, threading.RLock] = {}
+_DOWNLOAD_LOCKS_GUARD = threading.Lock()
+_DOWNLOAD_LOCKS: dict[str, threading.RLock] = {}
 # Leaf lock: never acquire any _path_lock while holding _MKDIR_LOCK.
 _MKDIR_LOCK = threading.Lock()
 
@@ -57,6 +59,16 @@ def _path_lock(path: Path) -> threading.RLock:
         return lock
 
 
+def _download_lock(path: Path) -> threading.RLock:
+    key = os.path.normcase(os.path.abspath(path))
+    with _DOWNLOAD_LOCKS_GUARD:
+        lock = _DOWNLOAD_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _DOWNLOAD_LOCKS[key] = lock
+        return lock
+
+
 @contextmanager
 def _ordered_path_locks(first: Path, second: Path) -> Iterator[None]:
     k1 = os.path.normcase(os.path.abspath(first))
@@ -70,7 +82,7 @@ def _ordered_path_locks(first: Path, second: Path) -> Iterator[None]:
             yield
 
 
-def _replace_with_retry(src: str | Path, dst: Path, attempts: int = 6) -> None:
+def _replace_with_retry(src: str | Path, dst: Path, attempts: int = 12) -> None:
     for idx in range(attempts):
         try:
             os.replace(src, dst)
@@ -156,9 +168,31 @@ def _atomic_write_json(path: Path, payload: Any) -> None:
                     pass
 
 
+def _files_equal(src: Path, dst: Path) -> bool:
+    try:
+        if not dst.is_file() or not src.is_file():
+            return False
+        src_stat = src.stat()
+        dst_stat = dst.stat()
+        if dst_stat.st_nlink != 1 or src_stat.st_size != dst_stat.st_size:
+            return False
+        with src.open("rb") as f1, dst.open("rb") as f2:
+            while True:
+                b1 = f1.read(65536)
+                b2 = f2.read(65536)
+                if b1 != b2:
+                    return False
+                if not b1:
+                    return True
+    except OSError:
+        return False
+
+
 def _atomic_copy_file(src: Path, dst: Path) -> None:
     _ensure_parent_dir(dst)
     with _ordered_path_locks(src, dst):
+        if _files_equal(src, dst):
+            return
         tmp_path: str | None = None
         try:
             with tempfile.NamedTemporaryFile(
@@ -369,32 +403,36 @@ class GitHubClient:
                 _atomic_copy_file(cache_path, dest_path)
                 return dest_path
 
-        _ensure_parent_dir(cache_path)
-        tmp_path: str | None = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="wb",
-                dir=cache_path.parent,
-                prefix=".tmp_asset_",
-                delete=False,
-            ) as fh:
-                tmp_path = fh.name
-                with self._client.stream("GET", url) as resp:
-                    resp.raise_for_status()
-                    for chunk in resp.iter_bytes():
-                        if chunk:
-                            fh.write(chunk)
-                fh.flush()
-                os.fsync(fh.fileno())
+        with _download_lock(cache_path):
             with _path_lock(cache_path):
-                _replace_with_retry(tmp_path, cache_path)
-            tmp_path = None
-        finally:
-            if tmp_path is not None:
+                already_cached = cache_path.is_file() and cache_path.stat().st_size > 0
+            if not already_cached:
+                _ensure_parent_dir(cache_path)
+                tmp_path: str | None = None
                 try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
+                    with tempfile.NamedTemporaryFile(
+                        mode="wb",
+                        dir=cache_path.parent,
+                        prefix=".tmp_asset_",
+                        delete=False,
+                    ) as fh:
+                        tmp_path = fh.name
+                        with self._client.stream("GET", url) as resp:
+                            resp.raise_for_status()
+                            for chunk in resp.iter_bytes():
+                                if chunk:
+                                    fh.write(chunk)
+                        fh.flush()
+                        os.fsync(fh.fileno())
+                    with _path_lock(cache_path):
+                        _replace_with_retry(tmp_path, cache_path)
+                    tmp_path = None
+                finally:
+                    if tmp_path is not None:
+                        try:
+                            os.unlink(tmp_path)
+                        except OSError:
+                            pass
 
         _atomic_copy_file(cache_path, dest_path)
         return dest_path

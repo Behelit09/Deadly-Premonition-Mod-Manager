@@ -170,6 +170,26 @@ def _collect_mod_files(mod: ModEntry, paths: AppPaths) -> list[tuple[PurePosixPa
     return results
 
 
+def _collect_mod_dirs(mod: ModEntry, paths: AppPaths) -> list[PurePosixPath]:
+    _validate_mod_id(mod.mod_id, paths)
+    staging_dir = paths.mods_dir / mod.mod_id
+    if not staging_dir.is_dir():
+        return []
+    results: list[PurePosixPath] = []
+    for root, dirs, _ in os.walk(staging_dir, followlinks=False):
+        root_path = Path(root)
+        valid_dirs: list[str] = []
+        for d in sorted(dirs):
+            candidate = root_path / d
+            if candidate.is_symlink():
+                continue
+            valid_dirs.append(d)
+            rel = _validate_rel_path(candidate.relative_to(staging_dir).as_posix(), staging_dir)
+            results.append(rel)
+        dirs[:] = valid_dirs
+    return results
+
+
 def _prune_empty_dirs(root: Path, rel_dirs: list[str]) -> None:
     for rel_dir in reversed(rel_dirs):
         try:
@@ -184,15 +204,15 @@ def _prune_empty_dirs(root: Path, rel_dirs: list[str]) -> None:
             pass
 
 
-def _ensure_target_parents(
+def _ensure_target_dir(
     game_dir: Path,
-    rel: PurePosixPath,
+    rel_dir: PurePosixPath,
     created_dirs: list[str],
     created_set: set[str],
 ) -> None:
     current = game_dir
     parts_acc: list[str] = []
-    for part in rel.parts[:-1]:
+    for part in rel_dir.parts:
         parts_acc.append(part)
         current = current / part
         if not current.exists():
@@ -201,6 +221,16 @@ def _ensure_target_parents(
             if rel_dir_key.casefold() not in created_set:
                 created_set.add(rel_dir_key.casefold())
                 created_dirs.append(rel_dir_key)
+
+
+def _ensure_target_parents(
+    game_dir: Path,
+    rel: PurePosixPath,
+    created_dirs: list[str],
+    created_set: set[str],
+) -> None:
+    if len(rel.parts) > 1:
+        _ensure_target_dir(game_dir, rel.parent, created_dirs, created_set)
 
 
 def detect_conflicts(mods: list[ModEntry], paths: AppPaths) -> dict[str, list[str]]:
@@ -297,6 +327,10 @@ def deploy_mods(cfg: ManagerConfig, paths: AppPaths) -> DeployReport:
             DeployedFileEntry(rel_path=rel.as_posix(), mod_id=mod_id, mode=mode)
         )
         report.deployed_files.append(rel.as_posix())
+
+    for mod in enabled_mods:
+        for dir_rel in _collect_mod_dirs(mod, paths):
+            _ensure_target_dir(game_dir, dir_rel, created_dirs, created_set)
 
     _save_manifest(
         paths.manifest_file,

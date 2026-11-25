@@ -239,6 +239,13 @@ class IniDocument:
             for idx in matched_indices:
                 kv = self._lines[idx]
                 assert isinstance(kv, _KeyValueLine)
+                if (
+                    val_str
+                    and kv.inline_suffix
+                    and not kv.inline_suffix[0].isspace()
+                    and kv.inline_suffix.lstrip().startswith((";", "#"))
+                ):
+                    kv.inline_suffix = f" {kv.inline_suffix}"
                 kv.value = val_str
             return
 

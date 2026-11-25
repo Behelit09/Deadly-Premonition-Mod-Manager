@@ -459,9 +459,29 @@ def test_hkcu_toggle_build_launch_env_and_launch_game(
 
 @pytest.mark.parametrize(
     "bad_name",
-    ["", "   ", ".", "..", "...", "../evil.zip", "sub/evil.zip", "sub\\evil.zip", "C:evil.zip", "evil\x00.zip"],
+    [
+        "",
+        "   ",
+        ".",
+        "..",
+        "...",
+        "../evil.zip",
+        "sub/evil.zip",
+        "sub\\evil.zip",
+        "C:evil.zip",
+        "evil\x00.zip",
+        "bad<name>.zip",
+        "bad:name.zip",
+        "bad?name.zip",
+        "bad*name.zip",
+        'bad"name.zip',
+        "bad|name.zip",
+    ],
 )
 def test_safe_asset_filename_rejects_traversal_and_invalid_names(bad_name: str) -> None:
+    assert graphics_stack.safe_asset_filename("valid-mod_1.0.zip") == "valid-mod_1.0.zip"
+    with pytest.raises((SecurityError, ValueError)):
+        graphics_stack.safe_asset_filename(bad_name)
     with pytest.raises((SecurityError, ValueError)):
         graphics_stack._safe_asset_filename(bad_name)
 

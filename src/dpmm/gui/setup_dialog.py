@@ -303,11 +303,6 @@ class SetupDialog(QDialog):
     def _persist_on_close(self) -> None:
         if self.gameDirEdit is not None:
             self.cfg.game_dir = self.gameDirEdit.text().strip()
-        self.cfg.graphics_api = self._selected_api()
-        if self.reshadeEnableCheck is not None:
-            self.cfg.reshade_enabled = self.reshadeEnableCheck.isChecked()
-        if self.hkcuVulkanCheck is not None:
-            self.cfg.hkcu_vulkan_layer = self.hkcuVulkanCheck.isChecked()
         self.cfg.first_run_completed = True
         save_config(self.paths.config_file, self.cfg)
 

@@ -176,3 +176,21 @@ def test_hash_prefixed_value_preserved_on_roundtrip() -> None:
     assert doc.to_string() == raw
     reparsed = IniDocument.parse(doc.to_string())
     assert reparsed.get("Colors", "Tint") == "#FF0000"
+
+
+def test_set_empty_value_with_inline_comment_preserves_space_and_roundtrips() -> None:
+    raw = "[Sec]\nKey = ; note\nKeepEmpty = ; stay empty\n"
+    doc = IniDocument.parse(raw)
+    assert doc.get("Sec", "Key") == ""
+    assert doc.get_comment("Sec", "Key") == "note"
+
+    doc.set("Sec", "Key", "123")
+    doc.set("Sec", "KeepEmpty", "")
+    assert doc.to_string() == "[Sec]\nKey = 123 ; note\nKeepEmpty = ; stay empty\n"
+
+    reparsed = IniDocument.parse(doc.to_string())
+    assert reparsed.get("Sec", "Key") == "123"
+    assert reparsed.get_comment("Sec", "Key") == "note"
+
+    reparsed.set("Sec", "Key", "456")
+    assert reparsed.to_string() == "[Sec]\nKey = 456 ; note\nKeepEmpty = ; stay empty\n"

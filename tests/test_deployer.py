@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import errno
+import io
+import json
 import os
+import zipfile
 from pathlib import Path
 
+import httpx
 import pytest
 
 from dpmm.config import ManagerConfig, ModEntry
@@ -17,6 +21,8 @@ from dpmm.core.deployer import (
     restore_vanilla,
     uninstall_mod,
 )
+from dpmm.core.github_client import GitHubClient
+from dpmm.core.graphics_stack import install_default_zachfix
 from dpmm.paths import AppPaths
 
 
@@ -268,3 +274,70 @@ def test_traversal_mod_id_rejected_across_deployer(
 
     assert victim_file.read_text(encoding="utf-8") == "KEEP"
     assert len(manager_config.mods) == 1
+
+
+def test_install_default_zachfix_empty_game_dir_then_deploy_and_restore(
+    app_paths: AppPaths,
+    game_dir: Path,
+) -> None:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("ZachFix.asi", b"ZF_ASI")
+        zf.writestr("ZachFix.ini", b"[Display]\nWidth=1280\n")
+    zf_zip = buf.getvalue()
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("h714je/ZachFix/releases/latest"):
+            return httpx.Response(
+                200,
+                json={
+                    "tag_name": "v1.5",
+                    "assets": [
+                        {"name": "ZachFix.zip", "browser_download_url": "https://dl.invalid/ZachFix.zip"}
+                    ],
+                },
+            )
+        if url == "https://dl.invalid/ZachFix.zip":
+            return httpx.Response(200, content=zf_zip)
+        return httpx.Response(404)
+
+    cfg = ManagerConfig(game_dir="")
+    with httpx.Client(transport=httpx.MockTransport(_handler)) as client:
+        gh = GitHubClient(app_paths.cache_dir, client=client)
+        entry = install_default_zachfix(cfg, app_paths, gh)
+
+    assert entry.enabled is True
+    assert not (game_dir / "ZachFix").exists()
+
+    # Now user sets game_dir and deploys
+    cfg.game_dir = str(game_dir)
+    deploy_mods(cfg, app_paths)
+
+    override_dir = game_dir / "ZachFix" / "textures" / "override"
+    glyphs_dir = game_dir / "ZachFix" / "glyphs"
+    assert override_dir.is_dir()
+    assert glyphs_dir.is_dir()
+
+    manifest = json.loads(app_paths.manifest_file.read_text(encoding="utf-8"))
+    assert "ZachFix/textures/override" in manifest["created_dirs"]
+    assert "ZachFix/glyphs" in manifest["created_dirs"]
+
+    # Disable removes empty mod dirs; re-enabling + deploy recreates them
+    disable_mod("zachfix", cfg, app_paths)
+    assert not glyphs_dir.exists()
+    assert not override_dir.exists()
+
+    cfg.mods[0].enabled = True
+    deploy_mods(cfg, app_paths)
+    assert override_dir.is_dir()
+    assert glyphs_dir.is_dir()
+
+    # User places a custom texture in override dir; restore_vanilla removes empty glyphs
+    # while preserving override dir and the user's file
+    user_tex = override_dir / "deadbeef.dds"
+    user_tex.write_bytes(b"USER_TEX")
+    restore_vanilla(cfg, app_paths)
+    assert not glyphs_dir.exists()
+    assert override_dir.is_dir()
+    assert user_tex.read_bytes() == b"USER_TEX"

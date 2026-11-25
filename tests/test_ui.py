@@ -500,3 +500,169 @@ def test_ini_settings_dialog_reset_with_extra_key_does_not_reinsert_on_save(
     assert saved.get("General", "Mode") == "1"
     assert saved.get("General", "ExtraKey") is None
 
+
+def test_setup_dialog_close_and_reject_do_not_persist_unapplied_graphics(
+    qtbot, tmp_path: Path
+) -> None:
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+
+    cfg = ManagerConfig(
+        game_dir="",
+        graphics_api="dx9",
+        reshade_enabled=False,
+        hkcu_vulkan_layer=False,
+        first_run_completed=False,
+    )
+    save_config(paths.config_file, cfg)
+
+    # 1) Toggle controls and click Close without clicking Apply Graphics API
+    dlg = SetupDialog(paths, cfg=cfg)
+    qtbot.addWidget(dlg)
+    dlg.gameDirEdit.setText(str(gdir))
+    dlg.apiVulkanRadio.setChecked(True)
+    dlg.reshadeEnableCheck.setChecked(True)
+    dlg.hkcuVulkanCheck.setChecked(True)
+    dlg.closeBtn.click()
+
+    assert cfg.game_dir == str(gdir)
+    assert cfg.first_run_completed is True
+    assert cfg.graphics_api == "dx9"
+    assert cfg.reshade_enabled is False
+    assert cfg.hkcu_vulkan_layer is False
+    disk = load_config(paths.config_file)
+    assert disk.game_dir == str(gdir)
+    assert disk.first_run_completed is True
+    assert disk.graphics_api == "dx9"
+    assert disk.reshade_enabled is False
+    assert disk.hkcu_vulkan_layer is False
+
+    # 2) Toggle controls and reject() without clicking Apply Graphics API
+    dlg2 = SetupDialog(paths, cfg=cfg)
+    qtbot.addWidget(dlg2)
+    dlg2.apiVulkanRadio.setChecked(True)
+    dlg2.reshadeEnableCheck.setChecked(True)
+    dlg2.hkcuVulkanCheck.setChecked(True)
+    dlg2.reject()
+
+    assert cfg.graphics_api == "dx9"
+    assert cfg.reshade_enabled is False
+    assert cfg.hkcu_vulkan_layer is False
+    disk2 = load_config(paths.config_file)
+    assert disk2.graphics_api == "dx9"
+    assert disk2.reshade_enabled is False
+    assert disk2.hkcu_vulkan_layer is False
+
+
+def test_main_window_setup_dialog_deploys_enabled_mods_when_game_dir_becomes_valid(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+
+    mod_zip = tmp_path / "preinstalled.zip"
+    mod_zip.write_bytes(_make_zip_bytes({"scripts/PreMod.asi": b"PRE"}))
+    res = import_archive(mod_zip, "premod", paths, mod_name="PreMod")
+    (paths.mods_dir / "premod" / "ZachFix" / "textures" / "override").mkdir(parents=True)
+
+    cfg = ManagerConfig(
+        game_dir="",
+        first_run_completed=True,
+        mods=[ModEntry(mod_id="premod", name="PreMod", enabled=True, order=0, files=res.files)],
+    )
+    save_config(paths.config_file, cfg)
+
+    win = MainWindow(paths, cfg=cfg)
+    qtbot.addWidget(win)
+
+    def _fake_exec(self_dlg: SetupDialog) -> int:
+        self_dlg.gameDirEdit.setText(str(gdir))
+        self_dlg.accept()
+        return 1
+
+    monkeypatch.setattr(SetupDialog, "exec", _fake_exec)
+    win.openSetupBtn.click()
+
+    assert (gdir / "scripts" / "PreMod.asi").read_bytes() == b"PRE"
+    assert (gdir / "ZachFix" / "textures" / "override").is_dir()
+
+
+def test_main_window_install_catalog_entry_query_url_and_blocks_unsafe_filenames(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dpmm.core.github_client import CatalogEntry
+
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+
+    mod_zip = _make_zip_bytes({"scripts/CoolMod.asi": b"COOL"})
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == "https://cdn.example.test/cool_mod.zip?token=abc123":
+            return httpx.Response(200, content=mod_zip)
+        if url.endswith("evil/repo/releases/latest"):
+            return httpx.Response(
+                200,
+                json={
+                    "tag_name": "v1.0",
+                    "assets": [
+                        {
+                            "name": "../evil.zip",
+                            "browser_download_url": "https://cdn.example.test/evil.zip",
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(404)
+
+    gh = GitHubClient(paths.cache_dir, client=httpx.Client(transport=httpx.MockTransport(_handler)))
+    cfg = ManagerConfig(game_dir=str(gdir), first_run_completed=True)
+    win = MainWindow(paths, cfg=cfg, gh=gh)
+    qtbot.addWidget(win)
+
+    # 1) download_url with query params resolves clean filename "cool_mod.zip"
+    good_entry = CatalogEntry(
+        id="cool_mod",
+        name="Cool Mod",
+        repo="",
+        version="1.2",
+        download_url="https://cdn.example.test/cool_mod.zip?token=abc123",
+    )
+    win._install_catalog_entry(good_entry)
+    assert (paths.cache_dir / "catalog_downloads" / "cool_mod.zip").is_file()
+    assert (gdir / "scripts" / "CoolMod.asi").read_bytes() == b"COOL"
+
+    # 2) Traversal asset.name or unsafe download_url filename blocked before download_asset
+    dl_calls: list[tuple[str, Path]] = []
+    orig_download = gh.download_asset
+
+    def _tracked_download(url: str, dest: Path) -> Path:
+        dl_calls.append((url, dest))
+        return orig_download(url, dest)
+
+    monkeypatch.setattr(gh, "download_asset", _tracked_download)
+    warnings: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: warnings.append(str(a)))
+
+    bad_release_entry = CatalogEntry(id="evil_mod", name="Evil Mod", repo="evil/repo")
+    win._install_catalog_entry(bad_release_entry)
+
+    bad_url_entry = CatalogEntry(
+        id="bad_url",
+        name="Bad URL",
+        repo="",
+        download_url="https://cdn.example.test/..",
+    )
+    win._install_catalog_entry(bad_url_entry)
+
+    assert dl_calls == []
+    assert len(warnings) == 2
+    assert [m.mod_id for m in cfg.mods] == ["cool_mod"]
+

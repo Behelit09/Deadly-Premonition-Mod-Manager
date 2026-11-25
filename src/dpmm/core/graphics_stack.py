@@ -121,7 +121,10 @@ def _is_zip_symlink(info: zipfile.ZipInfo) -> bool:
     return stat.S_ISLNK(mode)
 
 
-def _safe_asset_filename(name: str) -> str:
+_WINDOWS_ILLEGAL_FILENAME_CHARS = '<>:"|?*'
+
+
+def safe_asset_filename(name: str) -> str:
     if "\x00" in name:
         raise SecurityError("Null byte in asset filename")
     cleaned = name.strip()
@@ -132,9 +135,13 @@ def _safe_asset_filename(name: str) -> str:
         or "/" in name
         or "\\" in name
         or _DRIVE_RE.match(cleaned)
+        or any(ch in _WINDOWS_ILLEGAL_FILENAME_CHARS for ch in cleaned)
     ):
         raise SecurityError(f"Unsafe asset filename: {name!r}")
     return cleaned
+
+
+_safe_asset_filename = safe_asset_filename
 
 
 def _pick_asi_loader_asset(assets: list[ReleaseAsset]) -> ReleaseAsset:

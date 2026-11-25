@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from urllib.parse import urlparse
 
 import httpx
 from PySide6.QtCore import Qt, QTimer
@@ -28,7 +29,7 @@ from dpmm.core import game_detect, github_client
 from dpmm.core.archive_importer import SecurityError, import_archive
 from dpmm.core.deployer import deploy_mods, detect_conflicts, restore_vanilla
 from dpmm.core.github_client import DEFAULT_CATALOG_URL, CatalogEntry
-from dpmm.core.graphics_stack import install_default_zachfix, launch_game
+from dpmm.core.graphics_stack import install_default_zachfix, launch_game, safe_asset_filename
 from dpmm.gui.ini_dialog import IniSettingsDialog
 from dpmm.gui.save_dialog import SaveManagerDialog
 from dpmm.gui.setup_dialog import SetupDialog
@@ -141,10 +142,20 @@ class MainWindow(QMainWindow):
             self._refresh_catalog()
 
     def open_setup_dialog(self) -> None:
+        prev_dir = self.cfg.game_dir
         dlg = SetupDialog(self.paths, self.cfg, gh=self._gh, parent=self)
         dlg.exec()
         self.cfg.first_run_completed = True
         save_config(self.paths.config_file, self.cfg)
+        if (
+            self.cfg.game_dir != prev_dir
+            and game_detect.validate_game_dir(self.cfg.game_dir)
+            and any(m.enabled for m in self.cfg.mods)
+        ):
+            try:
+                deploy_mods(self.cfg, self.paths)
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Deploy Failed", str(exc))
         self._refresh_mods_list()
 
     def open_save_manager(self) -> None:
@@ -428,7 +439,7 @@ class MainWindow(QMainWindow):
             else:
                 if entry.download_url:
                     dl_url = entry.download_url
-                    filename = Path(dl_url).name or f"{entry.id}.zip"
+                    raw_filename = PurePosixPath(urlparse(dl_url).path).name or f"{entry.id}.zip"
                     version = entry.version
                 else:
                     rel = client.get_latest_release(entry.repo)
@@ -441,10 +452,14 @@ class MainWindow(QMainWindow):
                         raise RuntimeError(f"No supported archive asset found for {entry.name}")
                     asset = supported[0]
                     dl_url = asset.browser_download_url
-                    filename = asset.name
+                    raw_filename = asset.name
                     version = rel.tag_name
 
-                dest = self.paths.cache_dir / "catalog_downloads" / filename
+                filename = safe_asset_filename(raw_filename)
+                downloads_dir = self.paths.cache_dir / "catalog_downloads"
+                dest = downloads_dir / filename
+                if dest.resolve().parent != downloads_dir.resolve():
+                    raise SecurityError(f"Unsafe catalog download path: {filename!r}")
                 client.download_asset(dl_url, dest)
                 res = import_archive(dest, entry.id, self.paths, mod_name=entry.name)
                 existing = next((m for m in self.cfg.mods if m.mod_id == res.mod_id), None)
