@@ -204,7 +204,7 @@ class SetupDialog(QDialog):
         client, owns = self._get_gh_client()
         try:
             install_asi_loader(gdir, client, self.paths.cache_dir)
-        except (OSError, ValueError, RuntimeError, SecurityError, httpx.HTTPError) as exc:
+        except (OSError, ValueError, RuntimeError, SecurityError, httpx.HTTPError, httpx.InvalidURL) as exc:
             QMessageBox.warning(self, "ASI Loader Error", str(exc))
         finally:
             if owns:
@@ -249,7 +249,7 @@ class SetupDialog(QDialog):
         try:
             install_default_zachfix(self.cfg, self.paths, client)
             deploy_mods(self.cfg, self.paths)
-        except (OSError, ValueError, RuntimeError, SecurityError, httpx.HTTPError) as exc:
+        except (OSError, ValueError, RuntimeError, SecurityError, httpx.HTTPError, httpx.InvalidURL) as exc:
             QMessageBox.warning(self, "ZachFix Install Error", str(exc))
         finally:
             if owns:
@@ -284,7 +284,7 @@ class SetupDialog(QDialog):
                 gh=client,
                 hkcu_layer=hkcu_layer,
             )
-        except (OSError, ValueError, RuntimeError, SecurityError, httpx.HTTPError) as exc:
+        except (OSError, ValueError, RuntimeError, SecurityError, httpx.HTTPError, httpx.InvalidURL) as exc:
             QMessageBox.warning(self, "Graphics API Error", str(exc))
             return
         finally:

@@ -75,17 +75,14 @@ class IniSettingsDialog(QDialog):
 
     def _discover_ini_files(self) -> list[str]:
         staging_dir = self.paths.mods_dir / self.mod_entry.mod_id
-        if staging_dir.is_dir():
-            found = [
-                p.relative_to(staging_dir).as_posix()
-                for p in staging_dir.rglob("*")
-                if p.is_file() and p.suffix.lower() == ".ini"
-            ]
-            return sorted(found, key=str.casefold)
-        return sorted(
-            [f for f in self.mod_entry.files if f.lower().endswith(".ini")],
-            key=str.casefold,
-        )
+        if not staging_dir.is_dir():
+            return []
+        found = [
+            p.relative_to(staging_dir).as_posix()
+            for p in staging_dir.rglob("*")
+            if p.is_file() and p.suffix.lower() == ".ini"
+        ]
+        return sorted(found, key=str.casefold)
 
     def _populate_ini_selector(self) -> None:
         if self.iniSelectorCombo is None:
@@ -147,6 +144,10 @@ class IniSettingsDialog(QDialog):
         self._clear_form()
         self._current_rel_ini = rel_ini or None
         self._doc = None
+        if self.saveIniBtn is not None:
+            self.saveIniBtn.setEnabled(False)
+        if self.resetDefaultBtn is not None:
+            self.resetDefaultBtn.setEnabled(False)
         if not rel_ini:
             return
 
@@ -154,7 +155,11 @@ class IniSettingsDialog(QDialog):
         if not ini_path.is_file():
             return
 
-        self._doc = load_ini(ini_path)
+        try:
+            self._doc = load_ini(ini_path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Load INI Failed", str(exc))
+            return
         schema = self._load_schema_for(rel_ini)
         form_layout = self._ensure_form_layout()
         if form_layout is None:
@@ -258,8 +263,11 @@ class IniSettingsDialog(QDialog):
                 continue
             self._doc.set(section, key, val)
 
-        save_ini(ini_path, self._doc)
-        self._sync_to_game_dir_if_enabled()
+        try:
+            save_ini(ini_path, self._doc)
+            self._sync_to_game_dir_if_enabled()
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Save INI Failed", str(exc))
 
     def _on_reset_default(self) -> None:
         ini_path = self._staging_ini_path()
@@ -282,10 +290,17 @@ class IniSettingsDialog(QDialog):
         if reply != QMessageBox.StandardButton.Yes:
             return
 
-        default_doc = load_ini(default_path)
-        save_ini(ini_path, default_doc)
+        try:
+            default_doc = load_ini(default_path)
+            save_ini(ini_path, default_doc)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Reset INI Failed", str(exc))
+            return
         self._doc = default_doc
-        self._sync_to_game_dir_if_enabled()
+        try:
+            self._sync_to_game_dir_if_enabled()
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Deploy Failed", str(exc))
 
         if any(default_doc.get(section, key) is None for section, key, _ in self._field_bindings):
             if self._current_rel_ini:

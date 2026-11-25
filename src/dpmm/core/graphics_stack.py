@@ -11,6 +11,7 @@ import subprocess
 import tarfile
 import tempfile
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
@@ -182,20 +183,25 @@ def install_asi_loader(game_dir: Path, gh: GitHubClient, cache_dir: Path) -> Pat
     winmm_bytes: bytes | None = None
     dinput8_bytes: bytes | None = None
     other_dll_bytes: bytes | None = None
-    with zipfile.ZipFile(archive_path, "r") as zf:
-        for info in zf.infolist():
-            if _is_zip_symlink(info):
-                raise SecurityError(f"Symlink blocked in ASI Loader archive: {info.filename!r}")
-            rel_path = _validate_archive_member_path(info.filename)
-            if info.is_dir() or rel_path is None:
-                continue
-            base = rel_path.name.lower()
-            if base == "winmm.dll" and winmm_bytes is None:
-                winmm_bytes = zf.read(info)
-            elif base == "dinput8.dll" and dinput8_bytes is None:
-                dinput8_bytes = zf.read(info)
-            elif base.endswith(".dll") and other_dll_bytes is None:
-                other_dll_bytes = zf.read(info)
+    try:
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            for info in zf.infolist():
+                if _is_zip_symlink(info):
+                    raise SecurityError(f"Symlink blocked in ASI Loader archive: {info.filename!r}")
+                rel_path = _validate_archive_member_path(info.filename)
+                if info.is_dir() or rel_path is None:
+                    continue
+                base = rel_path.name.lower()
+                if base == "winmm.dll" and winmm_bytes is None:
+                    winmm_bytes = zf.read(info)
+                elif base == "dinput8.dll" and dinput8_bytes is None:
+                    dinput8_bytes = zf.read(info)
+                elif base.endswith(".dll") and other_dll_bytes is None:
+                    other_dll_bytes = zf.read(info)
+    except SecurityError:
+        raise
+    except (zipfile.BadZipFile, EOFError, zlib.error) as exc:
+        raise ValueError(f"Invalid or corrupted ASI Loader archive: {archive_path.name}") from exc
 
     payload = (
         winmm_bytes
@@ -251,18 +257,23 @@ def _default_reshade_layer_json() -> bytes:
 def _extract_reshade_from_zip(sfx_path: Path) -> tuple[bytes, bytes | None]:
     dll_bytes: bytes | None = None
     json_bytes: bytes | None = None
-    with zipfile.ZipFile(sfx_path, "r") as zf:
-        for info in zf.infolist():
-            if _is_zip_symlink(info):
-                raise SecurityError(f"Symlink blocked in ReShade archive: {info.filename!r}")
-            rel_path = _validate_archive_member_path(info.filename)
-            if info.is_dir() or rel_path is None:
-                continue
-            base = rel_path.name.casefold()
-            if base == "reshade32.dll" and dll_bytes is None:
-                dll_bytes = zf.read(info)
-            elif base == "reshade32.json" and json_bytes is None:
-                json_bytes = zf.read(info)
+    try:
+        with zipfile.ZipFile(sfx_path, "r") as zf:
+            for info in zf.infolist():
+                if _is_zip_symlink(info):
+                    raise SecurityError(f"Symlink blocked in ReShade archive: {info.filename!r}")
+                rel_path = _validate_archive_member_path(info.filename)
+                if info.is_dir() or rel_path is None:
+                    continue
+                base = rel_path.name.casefold()
+                if base == "reshade32.dll" and dll_bytes is None:
+                    dll_bytes = zf.read(info)
+                elif base == "reshade32.json" and json_bytes is None:
+                    json_bytes = zf.read(info)
+    except SecurityError:
+        raise
+    except (zipfile.BadZipFile, EOFError, zlib.error) as exc:
+        raise ValueError(f"Invalid or corrupted ReShade archive: {sfx_path.name}") from exc
     if not dll_bytes:
         raise ValueError(f"ReShade32.dll not found inside {sfx_path.name}")
     return dll_bytes, json_bytes
@@ -341,7 +352,9 @@ def extract_reshade(source: ReShadeSource | Path, dest_dir: Path) -> ReShadeArti
 
     try:
         dll_bytes, json_bytes = _extract_reshade_from_zip(src_path)
-    except zipfile.BadZipFile:
+    except SecurityError:
+        raise
+    except (zipfile.BadZipFile, EOFError, zlib.error, ValueError):
         dll_bytes, json_bytes = _extract_reshade_via_7z(src_path, target_dir)
 
     _atomic_write_bytes(dst_dll, dll_bytes)
@@ -423,34 +436,39 @@ def _pick_dxvk_asset(assets: list[ReleaseAsset]) -> ReleaseAsset:
 
 def _extract_dxvk_x32_d3d9(archive_path: Path) -> bytes:
     d3d9_data: bytes | None = None
-    with tarfile.open(archive_path, "r:gz") as tf:
-        for member in tf.getmembers():
-            if (
-                member.issym()
-                or member.islnk()
-                or member.isdev()
-                or member.ischr()
-                or member.isblk()
-                or member.isfifo()
-            ):
-                raise SecurityError(
-                    f"Symlink/hardlink/special file blocked in DXVK archive: {member.name!r}"
-                )
-            rel_path = _validate_archive_member_path(member.name)
-            if rel_path is None or not member.isreg():
-                continue
-            parts_lower = [p.casefold() for p in rel_path.parts]
-            if (
-                len(parts_lower) >= 2
-                and parts_lower[-2:] == ["x32", "d3d9.dll"]
-                and d3d9_data is None
-            ):
-                extracted = tf.extractfile(member)
-                if extracted is not None:
-                    with extracted:
-                        data = extracted.read()
-                    if data:
-                        d3d9_data = data
+    try:
+        with tarfile.open(archive_path, "r:gz") as tf:
+            for member in tf.getmembers():
+                if (
+                    member.issym()
+                    or member.islnk()
+                    or member.isdev()
+                    or member.ischr()
+                    or member.isblk()
+                    or member.isfifo()
+                ):
+                    raise SecurityError(
+                        f"Symlink/hardlink/special file blocked in DXVK archive: {member.name!r}"
+                    )
+                rel_path = _validate_archive_member_path(member.name)
+                if rel_path is None or not member.isreg():
+                    continue
+                parts_lower = [p.casefold() for p in rel_path.parts]
+                if (
+                    len(parts_lower) >= 2
+                    and parts_lower[-2:] == ["x32", "d3d9.dll"]
+                    and d3d9_data is None
+                ):
+                    extracted = tf.extractfile(member)
+                    if extracted is not None:
+                        with extracted:
+                            data = extracted.read()
+                        if data:
+                            d3d9_data = data
+    except SecurityError:
+        raise
+    except (tarfile.TarError, EOFError, zlib.error, OSError) as exc:
+        raise ValueError(f"Invalid or corrupted DXVK archive: {archive_path.name}") from exc
     if not d3d9_data:
         raise ValueError(f"x32/d3d9.dll not found in DXVK archive: {archive_path.name}")
     return d3d9_data

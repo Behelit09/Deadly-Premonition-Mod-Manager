@@ -308,10 +308,16 @@ class MainWindow(QMainWindow):
             )
         )
         save_config(self.paths.config_file, self.cfg)
+        deploy_failed = False
         if game_detect.validate_game_dir(self.cfg.game_dir):
-            deploy_mods(self.cfg, self.paths)
+            try:
+                deploy_mods(self.cfg, self.paths)
+            except (OSError, ValueError) as exc:
+                deploy_failed = True
+                QMessageBox.warning(self, "Deploy Failed", str(exc))
         self._refresh_mods_list(select_mod_id=res.mod_id)
-        self._set_status(f"Imported mod '{res.name}'.")
+        if not deploy_failed:
+            self._set_status(f"Imported mod '{res.name}'.")
 
     def _move_selected_mod(self, delta: int) -> None:
         if self.modsListWidget is None:
@@ -397,7 +403,7 @@ class MainWindow(QMainWindow):
                 DEFAULT_CATALOG_URL,
                 fallback_path=self.paths.assets_dir / "catalog.json",
             )
-        except (OSError, ValueError, httpx.HTTPError) as exc:
+        except (OSError, ValueError, httpx.HTTPError, httpx.InvalidURL) as exc:
             QMessageBox.warning(self, "Catalog Error", str(exc))
             return
         finally:
@@ -492,7 +498,7 @@ class MainWindow(QMainWindow):
                 deploy_mods(self.cfg, self.paths)
             self._refresh_mods_list(select_mod_id=mod_entry.mod_id)
             self._set_status(f"Installed '{mod_entry.name}'.")
-        except (OSError, ValueError, RuntimeError, SecurityError, httpx.HTTPError) as exc:
+        except (OSError, ValueError, RuntimeError, SecurityError, httpx.HTTPError, httpx.InvalidURL) as exc:
             QMessageBox.warning(self, "Install Failed", str(exc))
         finally:
             if owns:

@@ -153,8 +153,9 @@ class SaveManagerDialog(QDialog):
         label = self.backupLabelEdit.text().strip() if self.backupLabelEdit is not None else ""
         try:
             create_backup(self._game_dir, self.paths, label=label)
-        except FileNotFoundError as exc:
-            QMessageBox.warning(self, "Save File Not Found", str(exc))
+        except (FileNotFoundError, ValueError, OSError) as exc:
+            title = "Save File Not Found" if isinstance(exc, FileNotFoundError) else "Backup Failed"
+            QMessageBox.warning(self, title, str(exc))
             self._refresh()
             return
         if self.backupLabelEdit is not None:
