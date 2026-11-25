@@ -1,0 +1,210 @@
+"""Runtime Qt Designer (.ui) loader with ui_override/ support and external QSS theme loader."""
+
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+from collections.abc import Iterable
+from pathlib import Path
+
+from PySide6.QtCore import QFile, QIODevice, QObject
+from PySide6.QtUiTools import QUiLoader
+from PySide6.QtWidgets import QApplication, QWidget
+
+from dpmm.paths import AppPaths
+
+REQUIRED_OBJECT_NAMES: dict[str, tuple[str, ...]] = {
+    "main_window.ui": (
+        "mainWindow",
+        "sidebarWidget",
+        "navMyModsBtn",
+        "navBrowseModsBtn",
+        "openSetupBtn",
+        "openSaveManagerBtn",
+        "reloadThemeBtn",
+        "pageStack",
+        "myModsPage",
+        "browseModsPage",
+        "modsListWidget",
+        "importModBtn",
+        "moveUpBtn",
+        "moveDownBtn",
+        "restoreVanillaBtn",
+        "launchGameBtn",
+        "conflictBannerLabel",
+        "catalogListWidget",
+        "refreshCatalogBtn",
+        "statusLabel",
+    ),
+    "setup_dialog.ui": (
+        "setupDialog",
+        "gameDirEdit",
+        "browseGameDirBtn",
+        "autoDetectBtn",
+        "asiStatusLabel",
+        "installAsiBtn",
+        "patchStatusLabel",
+        "applyPatchBtn",
+        "revertPatchBtn",
+        "reshadeStatusLabel",
+        "detectReshadeBtn",
+        "reshadeEnableCheck",
+        "zachfixStatusLabel",
+        "installZachfixBtn",
+        "apiDx9Radio",
+        "apiVulkanRadio",
+        "hkcuVulkanCheck",
+        "applyGraphicsBtn",
+        "closeBtn",
+    ),
+    "ini_settings_dialog.ui": (
+        "iniSettingsDialog",
+        "iniSelectorCombo",
+        "settingsScrollArea",
+        "settingsFormContainer",
+        "saveIniBtn",
+        "resetDefaultBtn",
+        "closeBtn",
+    ),
+    "save_manager_dialog.ui": (
+        "saveManagerDialog",
+        "saveStatusLabel",
+        "backupsTable",
+        "createBackupBtn",
+        "backupLabelEdit",
+        "restoreBackupBtn",
+        "deleteBackupBtn",
+        "closeBtn",
+    ),
+}
+
+
+class BoundLoader(QUiLoader):
+    """QUiLoader subclass that binds the root .ui widget onto an existing Python QWidget subclass."""
+
+    def __init__(self, base_widget: QWidget | None = None) -> None:
+        super().__init__(base_widget)
+        self._base_widget = base_widget
+
+    def createWidget(
+        self,
+        class_name: str,
+        parent: QWidget | None = None,
+        name: str = "",
+    ) -> QWidget:
+        if parent is None and self._base_widget is not None:
+            if name:
+                self._base_widget.setObjectName(name)
+            return self._base_widget
+        widget = super().createWidget(class_name, parent, name)
+        if parent is None and name and widget is not None:
+            widget.setObjectName(name)
+        return widget
+
+
+def _resolve_ui_path(ui_name_or_path: str | Path, paths: AppPaths | None) -> Path:
+    if isinstance(ui_name_or_path, Path):
+        if paths is not None:
+            if ".." in ui_name_or_path.parts:
+                raise ValueError(f"Invalid UI path: {str(ui_name_or_path)!r}")
+            if not ui_name_or_path.is_absolute() and len(ui_name_or_path.parts) == 1:
+                return paths.resolve_ui_file(ui_name_or_path.name)
+        return ui_name_or_path
+
+    raw = str(ui_name_or_path).strip()
+    if not raw:
+        raise ValueError("UI file name must not be empty")
+
+    candidate = Path(raw)
+    if candidate.is_absolute() or "/" in raw or "\\" in raw:
+        if ".." in candidate.parts and paths is not None:
+            raise ValueError(f"Invalid UI path: {raw!r}")
+        return candidate
+
+    if paths is None:
+        raise ValueError(f"AppPaths is required to resolve relative UI name: {raw!r}")
+    return paths.resolve_ui_file(raw)
+
+
+def _has_object_name(root: QWidget, name: str) -> bool:
+    if root.objectName() == name:
+        return True
+    return root.findChild(QObject, name) is not None
+
+
+def load_ui(
+    ui_name_or_path: str | Path,
+    paths: AppPaths | None = None,
+    *,
+    parent: QWidget | None = None,
+    required_names: Iterable[str] | None = None,
+    base_widget: QWidget | None = None,
+) -> QWidget:
+    """Load a Qt Designer .ui file via QUiLoader, preferring ui_override/ over ui/."""
+    ui_path = _resolve_ui_path(ui_name_or_path, paths)
+    if not ui_path.is_file():
+        raise FileNotFoundError(f"UI file not found: {ui_path}")
+
+    try:
+        tree = ET.parse(ui_path)
+    except ET.ParseError as exc:
+        raise RuntimeError(f"Corrupt UI XML in {ui_path.name}: {exc}") from exc
+
+    title_nodes = tree.getroot().findall("./widget/property[@name='windowTitle']/string")
+    override_first_title = (
+        title_nodes[0].text
+        if len(title_nodes) > 1 and title_nodes[0].text is not None
+        else None
+    )
+
+    qfile = QFile(str(ui_path))
+    if not qfile.open(QIODevice.OpenModeFlag.ReadOnly):
+        raise RuntimeError(f"Unable to open UI file {ui_path.name}: {qfile.errorString()}")
+    try:
+        loader = BoundLoader(base_widget)
+        widget = loader.load(qfile, parent)
+    finally:
+        qfile.close()
+
+    if widget is None:
+        raise RuntimeError(f"Failed to load UI file {ui_path.name}")
+
+    if override_first_title is not None:
+        widget.setWindowTitle(override_first_title)
+
+    if required_names is not None:
+        missing = [name for name in required_names if not _has_object_name(widget, name)]
+        if missing:
+            raise RuntimeError(
+                f"UI file {ui_path.name} missing required objectName(s): {', '.join(missing)}"
+            )
+
+    return widget
+
+
+def load_theme(
+    app: QApplication | None,
+    paths: AppPaths,
+    name: str = "default.qss",
+) -> str:
+    """Load QSS stylesheet from themes/ (app_root first, then resource_root) onto QApplication."""
+    theme_path = paths.resolve_theme_file(name)
+    if not theme_path.is_file():
+        return ""
+    try:
+        qss = theme_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+    target_app = app or QApplication.instance()
+    if isinstance(target_app, QApplication):
+        target_app.setStyleSheet(qss)
+    return qss
+
+
+def reload_theme(
+    app: QApplication | None,
+    paths: AppPaths,
+    name: str = "default.qss",
+) -> str:
+    """Re-read and re-apply QSS stylesheet onto QApplication."""
+    return load_theme(app, paths, name=name)

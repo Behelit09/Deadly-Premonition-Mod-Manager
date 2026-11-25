@@ -1,0 +1,418 @@
+{
+  "version": 1,
+  "sections": {
+    "Display": {
+      "keys": {
+        "RenderWidth": {
+          "type": "int",
+          "default": "1920",
+          "tooltip": "Internal horizontal rendering resolution in pixels (0 uses desktop width)."
+        },
+        "RenderHeight": {
+          "type": "int",
+          "default": "1080",
+          "tooltip": "Internal vertical rendering resolution in pixels (0 uses desktop height)."
+        },
+        "DisplayMode": {
+          "type": "enum",
+          "choices": ["Borderless", "Fullscreen", "Windowed"],
+          "default": "Borderless",
+          "tooltip": "Presentation mode used for the main game window."
+        },
+        "AspectRatio": {
+          "type": "enum",
+          "choices": ["Auto", "16:9", "16:10", "21:9", "4:3"],
+          "default": "Auto",
+          "tooltip": "Target display aspect ratio for projection matrix scaling."
+        }
+      }
+    },
+    "Rendering": {
+      "keys": {
+        "AnisotropicFiltering": {
+          "type": "enum",
+          "choices": ["0", "2", "4", "8", "16"],
+          "default": "16",
+          "tooltip": "Anisotropic texture filtering level (0 disables forced AF)."
+        },
+        "LODDistanceScale": {
+          "type": "float",
+          "default": "1.0",
+          "tooltip": "Multiplier for world geometry level-of-detail draw distances."
+        },
+        "DisableMipmapBlur": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Prevents forced low-resolution mipmap bias on distant surfaces."
+        }
+      }
+    },
+    "Framerate": {
+      "keys": {
+        "FPSCap": {
+          "type": "enum",
+          "choices": ["0", "30", "60", "120", "144"],
+          "default": "60",
+          "tooltip": "Target framerate limit in frames per second (0 for uncapped)."
+        },
+        "VSync": {
+          "type": "enum",
+          "choices": ["Off", "On", "Adaptive"],
+          "default": "On",
+          "tooltip": "Vertical synchronization mode to prevent screen tearing."
+        },
+        "FrameTimeSmoothing": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Stabilizes frame pacing during transitions and driving."
+        }
+      }
+    },
+    "Shadows": {
+      "keys": {
+        "ShadowResolution": {
+          "type": "enum",
+          "choices": ["512", "1024", "2048", "4096"],
+          "default": "2048",
+          "tooltip": "Shadow map resolution in pixels; higher values sharpen dynamic shadows."
+        },
+        "ShadowFilterQuality": {
+          "type": "enum",
+          "choices": ["Low", "Medium", "High"],
+          "default": "High",
+          "tooltip": "PCF shadow edge softening quality."
+        },
+        "SoftShadows": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Enable softened shadow edges for character and environment lighting."
+        }
+      }
+    },
+    "Textures": {
+      "keys": {
+        "EnableTextureOverride": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Load replacement textures from ZachFix/textures/override."
+        },
+        "DumpTextures": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "false",
+          "tooltip": "Dump loaded game textures by CRC hash for modding."
+        },
+        "TextureCacheMB": {
+          "type": "int",
+          "default": "512",
+          "tooltip": "Memory budget in megabytes for cached override textures."
+        }
+      }
+    },
+    "AntiAliasing": {
+      "keys": {
+        "Mode": {
+          "type": "enum",
+          "choices": ["Off", "SMAA", "FXAA"],
+          "default": "SMAA",
+          "tooltip": "Post-process anti-aliasing technique."
+        },
+        "Quality": {
+          "type": "enum",
+          "choices": ["Low", "Medium", "High", "Ultra"],
+          "default": "High",
+          "tooltip": "Edge detection and blending quality preset."
+        }
+      }
+    },
+    "AmbientOcclusion": {
+      "keys": {
+        "Enabled": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Enable screen-space ambient occlusion."
+        },
+        "Quality": {
+          "type": "enum",
+          "choices": ["Low", "Medium", "High"],
+          "default": "Medium",
+          "tooltip": "Sample count and radius precision for ambient occlusion."
+        },
+        "Strength": {
+          "type": "float",
+          "default": "0.8",
+          "tooltip": "Ambient occlusion darkening intensity."
+        }
+      }
+    },
+    "DepthOfField": {
+      "keys": {
+        "Enabled": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Enable depth of field blur during cutscenes and aiming."
+        },
+        "Quality": {
+          "type": "enum",
+          "choices": ["Low", "Medium", "High"],
+          "default": "High",
+          "tooltip": "Bokeh and blur tap count quality."
+        }
+      }
+    },
+    "Reflections": {
+      "keys": {
+        "PlanarQuality": {
+          "type": "enum",
+          "choices": ["Off", "Half", "Full"],
+          "default": "Full",
+          "tooltip": "Resolution scale for mirror and water reflections."
+        },
+        "FixMirrorFlip": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Corrects inverted reflection coordinates at higher resolutions."
+        }
+      }
+    },
+    "HUD": {
+      "keys": {
+        "Scale": {
+          "type": "float",
+          "default": "1.0",
+          "tooltip": "UI and HUD scaling factor relative to 720p baseline."
+        },
+        "PreserveAspectRatio": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Prevent HUD stretching on widescreen and ultrawide monitors."
+        },
+        "GlyphSet": {
+          "type": "enum",
+          "choices": ["Auto", "Xbox", "PlayStation", "Keyboard"],
+          "default": "Auto",
+          "tooltip": "Controller or keyboard button prompt glyph style from ZachFix/glyphs."
+        }
+      }
+    },
+    "Audio": {
+      "keys": {
+        "NormalizeDialogueVolume": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Balances voice volume relative to background music."
+        },
+        "FixLoopingAudio": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Prevents stuck audio loops when transitioning between interiors and exterior."
+        },
+        "MasterGain": {
+          "type": "float",
+          "default": "1.0",
+          "tooltip": "Overall audio gain multiplier."
+        }
+      }
+    },
+    "Input": {
+      "keys": {
+        "RawMouseInput": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Use raw mouse delta for camera and aiming controls."
+        },
+        "MouseSensitivity": {
+          "type": "float",
+          "default": "1.0",
+          "tooltip": "Mouse look sensitivity multiplier."
+        },
+        "DisableMouseAcceleration": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Remove non-linear mouse smoothing."
+        }
+      }
+    },
+    "Controller": {
+      "keys": {
+        "XInputEnabled": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Enable native XInput gamepad support."
+        },
+        "TriggerDeadzone": {
+          "type": "float",
+          "default": "0.1",
+          "tooltip": "Analog trigger activation deadzone (0.0 to 1.0)."
+        },
+        "StickDeadzone": {
+          "type": "float",
+          "default": "0.15",
+          "tooltip": "Analog stick inner deadzone (0.0 to 1.0)."
+        }
+      }
+    },
+    "Camera": {
+      "keys": {
+        "FOVScale": {
+          "type": "float",
+          "default": "1.0",
+          "tooltip": "Field of view multiplier for third-person exploration."
+        },
+        "InvertY": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "false",
+          "tooltip": "Invert vertical camera look axis."
+        },
+        "SmoothFollow": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Smooth camera interpolation when turning indoors."
+        }
+      }
+    },
+    "Lighting": {
+      "keys": {
+        "FixShadowAcne": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Adjust depth bias to eliminate shadow striping artifacts."
+        },
+        "BloomScale": {
+          "type": "float",
+          "default": "1.0",
+          "tooltip": "Intensity multiplier for scene bloom lighting."
+        },
+        "ColorCorrection": {
+          "type": "enum",
+          "choices": ["DirectorCut", "Xbox360", "Neutral"],
+          "default": "DirectorCut",
+          "tooltip": "Color grading LUT style."
+        }
+      }
+    },
+    "Rain": {
+      "keys": {
+        "RainDensity": {
+          "type": "enum",
+          "choices": ["Low", "Normal", "Heavy"],
+          "default": "Normal",
+          "tooltip": "Particle density during Greenvale rain weather."
+        },
+        "FixRainAlpha": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Fixes overly bright or clipped rain streaks at high resolutions."
+        }
+      }
+    },
+    "Driving": {
+      "keys": {
+        "SteeringSensitivity": {
+          "type": "float",
+          "default": "1.0",
+          "tooltip": "Steering responsiveness multiplier for York's car."
+        },
+        "FixPhysicsTimestep": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Decouple vehicle physics from variable framerate."
+        }
+      }
+    },
+    "CrashFixes": {
+      "keys": {
+        "EnableMemoryGuards": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Guard common Director's Cut heap and pointer crashes."
+        },
+        "FixCutsceneHang": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Prevent cutscene synchronization deadlocks on multi-core CPUs."
+        },
+        "SaveSafetyGuard": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Validate save buffer writes to prevent corrupted dp.sav files."
+        }
+      }
+    },
+    "Window": {
+      "keys": {
+        "CenterOnLaunch": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Center the game window on the primary monitor at startup."
+        },
+        "PauseOnFocusLoss": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "false",
+          "tooltip": "Pause game simulation when alt-tabbed."
+        },
+        "HideCursor": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "true",
+          "tooltip": "Hide the Windows system cursor over the game viewport."
+        }
+      }
+    },
+    "Logging": {
+      "keys": {
+        "LogLevel": {
+          "type": "enum",
+          "choices": ["Off", "Error", "Warn", "Info", "Debug"],
+          "default": "Warn",
+          "tooltip": "Verbosity level for ZachFix diagnostic log output."
+        },
+        "FlushImmediately": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "false",
+          "tooltip": "Flush log lines immediately to disk for crash troubleshooting."
+        }
+      }
+    },
+    "Misc": {
+      "keys": {
+        "SkipIntroLogos": {
+          "type": "bool",
+          "choices": ["false", "true"],
+          "default": "false",
+          "tooltip": "Skip publisher and developer splash screens on boot."
+        },
+        "LanguageOverride": {
+          "type": "enum",
+          "choices": ["Auto", "English", "Japanese", "French", "German", "Spanish", "Italian"],
+          "default": "Auto",
+          "tooltip": "Override in-game subtitle and menu language."
+        }
+      }
+    }
+  }
+}

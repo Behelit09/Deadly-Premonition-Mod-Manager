@@ -1,0 +1,21 @@
+.venv/
+build/
+dist/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+*.spec
+.agents/
+
+# Portable runtime state
+mods/
+defaults/
+vanilla_backup/
+mods_source/
+save_backups/
+cache/
+config.json
+deploy_manifest.json
+ui_override/*.ui

@@ -1,0 +1,445 @@
+"""GitHub Releases and mod catalog client with atomic ETag/JSON and binary caching."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import tempfile
+import threading
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any, Iterator
+from urllib.parse import urlparse
+
+import httpx
+
+DEFAULT_CATALOG_URL = (
+    "https://raw.githubusercontent.com/Behelit09/"
+    "Deadly-Premonition-Mod-Manager/main/assets/catalog.json"
+)
+
+_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_CACHE_LOCKS_GUARD = threading.Lock()
+_CACHE_LOCKS: dict[str, threading.RLock] = {}
+# Leaf lock: never acquire any _path_lock while holding _MKDIR_LOCK.
+_MKDIR_LOCK = threading.Lock()
+
+
+def _ensure_parent_dir(path: Path) -> Path:
+    parent = path.parent
+    with _MKDIR_LOCK:
+        for attempt in range(6):
+            try:
+                parent.mkdir(parents=True, exist_ok=True)
+                return parent
+            except PermissionError:
+                if parent.is_dir():
+                    return parent
+                if attempt == 5:
+                    raise
+                time.sleep(0.01 * (attempt + 1))
+    return parent
+
+
+def _path_lock(path: Path) -> threading.RLock:
+    key = os.path.normcase(os.path.abspath(path))
+    with _CACHE_LOCKS_GUARD:
+        lock = _CACHE_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _CACHE_LOCKS[key] = lock
+        return lock
+
+
+@contextmanager
+def _ordered_path_locks(first: Path, second: Path) -> Iterator[None]:
+    k1 = os.path.normcase(os.path.abspath(first))
+    k2 = os.path.normcase(os.path.abspath(second))
+    if k1 <= k2:
+        lock_a, lock_b = _path_lock(first), _path_lock(second)
+    else:
+        lock_a, lock_b = _path_lock(second), _path_lock(first)
+    with lock_a:
+        with lock_b:
+            yield
+
+
+def _replace_with_retry(src: str | Path, dst: Path, attempts: int = 6) -> None:
+    for idx in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if idx == attempts - 1:
+                raise
+            time.sleep(0.01 * (idx + 1))
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseAsset:
+    name: str
+    browser_download_url: str
+    size: int = 0
+    content_type: str = ""
+
+    @property
+    def download_url(self) -> str:
+        return self.browser_download_url
+
+    @property
+    def url(self) -> str:
+        return self.browser_download_url
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseInfo:
+    tag_name: str
+    name: str
+    assets: list[ReleaseAsset]
+    html_url: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogEntry:
+    id: str
+    name: str
+    repo: str
+    version: str = ""
+    description: str = ""
+    author: str = ""
+    download_url: str = ""
+
+    @property
+    def mod_id(self) -> str:
+        return self.id
+
+
+def _validate_repo(repo: str) -> tuple[str, str]:
+    cleaned = repo.strip().strip("/")
+    if not _REPO_RE.fullmatch(cleaned) or ".." in cleaned:
+        raise ValueError(f"Invalid GitHub repository identifier: {repo!r}")
+    owner, name = cleaned.split("/", 1)
+    return owner, name
+
+
+def _atomic_write_json(path: Path, payload: Any) -> None:
+    _ensure_parent_dir(path)
+    with _path_lock(path):
+        tmp_path: str | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=path.parent,
+                prefix=".tmp_gh_",
+                suffix=".json",
+                delete=False,
+            ) as fh:
+                tmp_path = fh.name
+                json.dump(payload, fh, indent=2)
+                fh.write("\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            _replace_with_retry(tmp_path, path)
+            tmp_path = None
+        finally:
+            if tmp_path is not None:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+
+
+def _atomic_copy_file(src: Path, dst: Path) -> None:
+    _ensure_parent_dir(dst)
+    with _ordered_path_locks(src, dst):
+        tmp_path: str | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=dst.parent,
+                prefix=".tmp_dl_",
+                delete=False,
+            ) as fh:
+                tmp_path = fh.name
+            shutil.copy2(src, tmp_path)
+            _replace_with_retry(tmp_path, dst)
+            tmp_path = None
+        finally:
+            if tmp_path is not None:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+
+
+def _parse_release_payload(payload: Any) -> ReleaseInfo:
+    if not isinstance(payload, dict):
+        raise ValueError("Release JSON payload must be an object")
+    tag_name = payload.get("tag_name")
+    raw_assets = payload.get("assets")
+    if not isinstance(tag_name, str) or not tag_name.strip() or not isinstance(raw_assets, list):
+        raise ValueError("Release JSON payload missing required tag_name or assets")
+
+    assets: list[ReleaseAsset] = []
+    for item in raw_assets:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name")
+        dl_url = item.get("browser_download_url") or item.get("download_url") or item.get("url")
+        if not isinstance(name, str) or not name or not isinstance(dl_url, str) or not dl_url:
+            continue
+        assets.append(
+            ReleaseAsset(
+                name=name,
+                browser_download_url=dl_url,
+                size=int(item.get("size", 0) or 0),
+                content_type=str(item.get("content_type", "") or ""),
+            )
+        )
+
+    return ReleaseInfo(
+        tag_name=tag_name,
+        name=str(payload.get("name") or tag_name),
+        assets=assets,
+        html_url=str(payload.get("html_url") or ""),
+    )
+
+
+def _parse_catalog_payload(payload: Any) -> list[CatalogEntry]:
+    if isinstance(payload, dict):
+        raw_items = payload.get("mods") if "mods" in payload else payload.get("catalog")
+    else:
+        raw_items = payload
+
+    if not isinstance(raw_items, list):
+        raise ValueError("Catalog JSON must be a list or contain a 'mods'/'catalog' list")
+
+    entries: list[CatalogEntry] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            raise ValueError("Catalog entry must be a JSON object")
+        entry_id = item.get("id") or item.get("mod_id")
+        name = item.get("name")
+        repo = item.get("repo", "")
+        if not isinstance(entry_id, str) or not entry_id.strip():
+            raise ValueError("Catalog entry missing valid 'id'")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("Catalog entry missing valid 'name'")
+        entries.append(
+            CatalogEntry(
+                id=entry_id.strip(),
+                name=name.strip(),
+                repo=str(repo).strip(),
+                version=str(item.get("version", "") or ""),
+                description=str(item.get("description", "") or ""),
+                author=str(item.get("author", "") or ""),
+                download_url=str(item.get("download_url", "") or ""),
+            )
+        )
+    return entries
+
+
+class GitHubClient:
+    """Thin GitHub REST/raw client with atomic metadata and binary asset caching."""
+
+    def __init__(
+        self,
+        cache_dir: Path,
+        client: httpx.Client | None = None,
+        cache_ttl_seconds: float = 3600.0,
+    ) -> None:
+        self.cache_dir = Path(cache_dir)
+        self.cache_ttl_seconds = float(cache_ttl_seconds)
+        if client is None:
+            self._client = httpx.Client(
+                follow_redirects=True,
+                timeout=15.0,
+                headers={"User-Agent": "DeadlyPremonitionModManager/0.1"},
+            )
+            self._owns_client = True
+        else:
+            self._client = client
+            self._owns_client = False
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
+
+    def __enter__(self) -> GitHubClient:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
+
+    def _release_cache_path(self, owner: str, name: str) -> Path:
+        return self.cache_dir / "releases" / f"{owner}__{name}.json"
+
+    def _catalog_cache_path(self, url: str) -> Path:
+        digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+        return self.cache_dir / "catalog" / f"{digest}.json"
+
+    def _asset_cache_path(self, url: str) -> Path:
+        digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+        raw_name = PurePosixPath(urlparse(url).path).name or "asset.bin"
+        safe_name = _SAFE_FILENAME_RE.sub("_", raw_name).strip("._") or "asset.bin"
+        return self.cache_dir / "assets" / f"{digest}_{safe_name}"
+
+    def _read_cached_release(self, cache_file: Path) -> tuple[ReleaseInfo | None, str | None, bool]:
+        with _path_lock(cache_file):
+            if not cache_file.is_file():
+                return None, None, False
+            try:
+                raw = json.loads(cache_file.read_text(encoding="utf-8"))
+                if isinstance(raw, dict) and "payload" in raw:
+                    etag = str(raw.get("etag") or "") or None
+                    payload = raw["payload"]
+                else:
+                    etag = None
+                    payload = raw
+                info = _parse_release_payload(payload)
+                age = time.time() - cache_file.stat().st_mtime
+                is_fresh = 0.0 <= age < self.cache_ttl_seconds
+                return info, etag, is_fresh
+            except (OSError, json.JSONDecodeError, ValueError, TypeError):
+                return None, None, False
+
+    def _read_cached_catalog(
+        self, cache_file: Path
+    ) -> tuple[list[CatalogEntry] | None, str | None, bool]:
+        with _path_lock(cache_file):
+            if not cache_file.is_file():
+                return None, None, False
+            try:
+                raw = json.loads(cache_file.read_text(encoding="utf-8"))
+                if isinstance(raw, dict) and "payload" in raw:
+                    etag = str(raw.get("etag") or "") or None
+                    payload = raw["payload"]
+                else:
+                    etag = None
+                    payload = raw
+                entries = _parse_catalog_payload(payload)
+                age = time.time() - cache_file.stat().st_mtime
+                is_fresh = 0.0 <= age < self.cache_ttl_seconds
+                return entries, etag, is_fresh
+            except (OSError, json.JSONDecodeError, ValueError, TypeError):
+                return None, None, False
+
+    def get_latest_release(self, repo: str) -> ReleaseInfo:
+        owner, name = _validate_repo(repo)
+        cache_file = self._release_cache_path(owner, name)
+        cached_info, cached_etag, is_fresh = self._read_cached_release(cache_file)
+        if cached_info is not None and is_fresh:
+            return cached_info
+
+        url = f"https://api.github.com/repos/{owner}/{name}/releases/latest"
+        headers = {"Accept": "application/vnd.github+json"}
+        if cached_etag:
+            headers["If-None-Match"] = cached_etag
+
+        try:
+            resp = self._client.get(url, headers=headers)
+            if resp.status_code == 304 and cached_info is not None:
+                with _path_lock(cache_file):
+                    os.utime(cache_file, None)
+                return cached_info
+            resp.raise_for_status()
+            payload = resp.json()
+            info = _parse_release_payload(payload)
+            _atomic_write_json(
+                cache_file,
+                {"etag": resp.headers.get("ETag", ""), "payload": payload},
+            )
+            return info
+        except (httpx.HTTPError, ValueError, json.JSONDecodeError, TypeError):
+            if cached_info is not None:
+                return cached_info
+            raise
+
+    def download_asset(self, url: str, dest: Path) -> Path:
+        dest_path = Path(dest)
+        cache_path = self._asset_cache_path(url)
+        with _ordered_path_locks(cache_path, dest_path):
+            if cache_path.is_file() and cache_path.stat().st_size > 0:
+                _atomic_copy_file(cache_path, dest_path)
+                return dest_path
+
+        _ensure_parent_dir(cache_path)
+        tmp_path: str | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=cache_path.parent,
+                prefix=".tmp_asset_",
+                delete=False,
+            ) as fh:
+                tmp_path = fh.name
+                with self._client.stream("GET", url) as resp:
+                    resp.raise_for_status()
+                    for chunk in resp.iter_bytes():
+                        if chunk:
+                            fh.write(chunk)
+                fh.flush()
+                os.fsync(fh.fileno())
+            with _path_lock(cache_path):
+                _replace_with_retry(tmp_path, cache_path)
+            tmp_path = None
+        finally:
+            if tmp_path is not None:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+
+        _atomic_copy_file(cache_path, dest_path)
+        return dest_path
+
+    def fetch_catalog(
+        self,
+        repo_url_or_raw: str = DEFAULT_CATALOG_URL,
+        fallback_path: Path | None = None,
+    ) -> list[CatalogEntry]:
+        raw_target = repo_url_or_raw.strip()
+        if raw_target.lower().startswith(("http://", "https://")):
+            url = raw_target
+        else:
+            owner, name = _validate_repo(raw_target)
+            url = f"https://raw.githubusercontent.com/{owner}/{name}/main/assets/catalog.json"
+
+        cache_file = self._catalog_cache_path(url)
+        cached_entries, cached_etag, is_fresh = self._read_cached_catalog(cache_file)
+        if cached_entries is not None and is_fresh:
+            return cached_entries
+
+        headers: dict[str, str] = {}
+        if cached_etag:
+            headers["If-None-Match"] = cached_etag
+
+        try:
+            resp = self._client.get(url, headers=headers)
+            if resp.status_code == 304 and cached_entries is not None:
+                with _path_lock(cache_file):
+                    os.utime(cache_file, None)
+                return cached_entries
+            resp.raise_for_status()
+            payload = resp.json()
+            entries = _parse_catalog_payload(payload)
+            _atomic_write_json(
+                cache_file,
+                {"etag": resp.headers.get("ETag", ""), "payload": payload},
+            )
+            return entries
+        except (httpx.HTTPError, ValueError, json.JSONDecodeError, TypeError):
+            if cached_entries is not None:
+                return cached_entries
+            if fallback_path is not None:
+                fb = Path(fallback_path)
+                if fb.is_file():
+                    fb_payload = json.loads(fb.read_text(encoding="utf-8"))
+                    return _parse_catalog_payload(fb_payload)
+            raise

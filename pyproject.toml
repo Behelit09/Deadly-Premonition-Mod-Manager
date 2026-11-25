@@ -1,0 +1,37 @@
+[project]
+name = "deadly-premonition-mod-manager"
+version = "0.1.0"
+description = "Portable Windows mod manager for Deadly Premonition: The Director's Cut"
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "PySide6",
+    "py7zr>=1.1.0",
+    "httpx",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-qt",
+    "pyinstaller",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dpmm"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "live_network: marks tests that hit real GitHub endpoints (may be skipped offline)",
+    "tier1: fast smoke E2E tests",
+    "tier2: edge-case and negative-path E2E tests",
+    "tier3: cross-feature combination E2E tests",
+    "tier4: full user scenario E2E tests",
+    "m4_packaging: Milestone 4 packaging, docs, and git verification tests",
+    "slow_build: slow PyInstaller packaging build tests",
+]

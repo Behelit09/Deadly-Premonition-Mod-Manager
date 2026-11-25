@@ -1,0 +1,502 @@
+"""Headless Qt 6 UI tests for ui_loader, MainWindow, SetupDialog, IniSettingsDialog, and SaveManagerDialog."""
+
+from __future__ import annotations
+
+import io
+import json
+import shutil
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QMessageBox,
+    QPushButton,
+    QRadioButton,
+    QStackedWidget,
+    QTableWidget,
+)
+
+from dpmm.config import ManagerConfig, ModEntry, load_config, save_config
+from dpmm.core import game_detect
+from dpmm.core.archive_importer import import_archive
+from dpmm.core.deployer import deploy_mods
+from dpmm.core.github_client import GitHubClient
+from dpmm.core.ini_parser import load_ini
+from dpmm.core.pe_patcher import is_laa_patched
+from dpmm.gui.ini_dialog import IniSettingsDialog
+from dpmm.gui.main_window import MainWindow
+from dpmm.gui.save_dialog import SaveBackupDialog, SaveManagerDialog
+from dpmm.gui.setup_dialog import SetupDialog
+from dpmm.gui.ui_loader import REQUIRED_OBJECT_NAMES, load_theme, load_ui, reload_theme
+from dpmm.paths import AppPaths
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _make_isolated_paths(tmp_path: Path) -> AppPaths:
+    res = tmp_path / "res"
+    shutil.copytree(REPO_ROOT / "ui", res / "ui")
+    shutil.copytree(REPO_ROOT / "themes", res / "themes")
+    shutil.copytree(REPO_ROOT / "assets", res / "assets")
+    paths = AppPaths.from_root(tmp_path / "app", res)
+    paths.ensure_dirs()
+    return paths
+
+
+def _make_zip_bytes(entries: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def _make_minimal_pe32() -> bytes:
+    buf = bytearray(0x200)
+    buf[0:2] = b"MZ"
+    pe_off = 0x80
+    buf[0x3C:0x40] = pe_off.to_bytes(4, "little")
+    buf[pe_off : pe_off + 4] = b"PE\x00\x00"
+    buf[pe_off + 20 : pe_off + 22] = (0xE0).to_bytes(2, "little")
+    buf[pe_off + 22 : pe_off + 24] = (0x0102).to_bytes(2, "little")
+    buf[pe_off + 24 : pe_off + 26] = (0x010B).to_bytes(2, "little")
+    return bytes(buf)
+
+
+def test_ui_loader_override_precedence_and_theme_reload(qtbot, tmp_path: Path) -> None:
+    paths = _make_isolated_paths(tmp_path)
+
+    for ui_name, names in REQUIRED_OBJECT_NAMES.items():
+        w = load_ui(ui_name, paths, required_names=names)
+        assert w is not None
+
+    # Override deleting optional labels still works cleanly for MainWindow
+    orig_xml = (paths.ui_dir / "main_window.ui").read_text(encoding="utf-8")
+    override_xml = orig_xml.replace(
+        '<widget class="QLabel" name="conflictBannerLabel">',
+        '<widget class="QLabel" name="removedBanner">',
+    ).replace(
+        '<widget class="QLabel" name="statusLabel">',
+        '<widget class="QLabel" name="removedStatus">',
+    ).replace(
+        "Deadly Premonition Mod Manager",
+        "Custom Override Title",
+    )
+    (paths.ui_override_dir / "main_window.ui").write_text(override_xml, encoding="utf-8")
+
+    cfg = ManagerConfig(first_run_completed=True)
+    win = MainWindow(paths, cfg=cfg)
+    qtbot.addWidget(win)
+    win.show()
+    assert win.windowTitle() == "Custom Override Title"
+    assert win.conflictBannerLabel is None
+    assert win.statusLabel is None
+
+    # Corrupt override raises RuntimeError mentioning file
+    (paths.ui_override_dir / "setup_dialog.ui").write_text("<not-valid-xml", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="setup_dialog.ui"):
+        load_ui("setup_dialog.ui", paths)
+
+    with pytest.raises(FileNotFoundError, match="missing_file.ui"):
+        load_ui("missing_file.ui", paths)
+
+    # Custom theme override & reload
+    app = QApplication.instance()
+    (paths.themes_dir / "default.qss").write_text("QPushButton { color: #123456; }", encoding="utf-8")
+    qss = reload_theme(app, paths)
+    assert "#123456" in qss
+    assert "#123456" in app.styleSheet()
+
+    # Missing theme degrades gracefully
+    assert load_theme(app, paths, name="nonexistent.qss") == ""
+
+
+def test_main_window_navigation_toggle_reorder_conflicts_and_launch(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+
+    zip_a = tmp_path / "mod_a.zip"
+    zip_a.write_bytes(_make_zip_bytes({"scripts/shared.asi": b"A", "scripts/a.ini": b"[Main]\nX=1\n"}))
+    zip_b = tmp_path / "mod_b.zip"
+    zip_b.write_bytes(_make_zip_bytes({"scripts/shared.asi": b"B"}))
+
+    res_a = import_archive(zip_a, "mod_a", paths, mod_name="Mod A")
+    res_b = import_archive(zip_b, "mod_b", paths, mod_name="Mod B")
+
+    cfg = ManagerConfig(
+        game_dir=str(gdir),
+        first_run_completed=True,
+        mods=[
+            ModEntry(mod_id="mod_a", name="Mod A", enabled=True, order=0, files=res_a.files),
+            ModEntry(mod_id="mod_b", name="Mod B", enabled=True, order=1, files=res_b.files),
+        ],
+    )
+    save_config(paths.config_file, cfg)
+    deploy_mods(cfg, paths)
+
+    win = MainWindow(paths, cfg=cfg)
+    qtbot.addWidget(win)
+    win.show()
+
+    assert win.pageStack.currentWidget() is win.myModsPage
+    win.navBrowseModsBtn.click()
+    assert win.pageStack.currentWidget() is win.browseModsPage
+    win.navMyModsBtn.click()
+    assert win.pageStack.currentWidget() is win.myModsPage
+
+    assert win.conflictBannerLabel.isVisible()
+    assert "shared.asi" in win.conflictBannerLabel.text()
+
+    # Disable Mod B via checkbox -> conflict disappears
+    cb_b = win.findChild(QCheckBox, "modEnableCheck_mod_b")
+    assert cb_b is not None
+    cb_b.setChecked(False)
+    assert not win.conflictBannerLabel.isVisible()
+
+    # Settings button disabled for Mod B (no .ini), enabled for Mod A
+    btn_a = win.findChild(QPushButton, "modSettingsBtn_mod_a")
+    btn_b = win.findChild(QPushButton, "modSettingsBtn_mod_b")
+    assert btn_a is not None and btn_a.isEnabled()
+    assert btn_b is not None and not btn_b.isEnabled()
+
+    # Reorder Mod B up
+    win.modsListWidget.setCurrentRow(1)
+    win.moveUpBtn.click()
+    assert [m.mod_id for m in cfg.mods] == ["mod_b", "mod_a"]
+
+    # Launch game validation & invocation
+    launched: list[tuple[Path, str, bool]] = []
+    monkeypatch.setattr(
+        "dpmm.gui.main_window.launch_game",
+        lambda game_dir, api="dx9", reshade_enabled=False: launched.append(
+            (game_dir, api, reshade_enabled)
+        ),
+    )
+    win.launchGameBtn.click()
+    assert launched == [(gdir, "dx9", False)]
+
+    # Invalid game dir blocks launch
+    cfg.game_dir = str(tmp_path / "missing_game")
+    warned: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: warned.append(str(a)))
+    win.launchGameBtn.click()
+    assert len(warned) == 1
+    assert len(launched) == 1
+
+
+def test_main_window_import_rejects_zip_slip(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _make_isolated_paths(tmp_path)
+    evil_zip = tmp_path / "evil.zip"
+    evil_zip.write_bytes(_make_zip_bytes({"../../evil.txt": b"boom"}))
+
+    cfg = ManagerConfig(first_run_completed=True)
+    win = MainWindow(paths, cfg=cfg)
+    qtbot.addWidget(win)
+    win.show()
+
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **kw: (str(evil_zip), ""))
+    warnings: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: warnings.append(str(a)))
+
+    win.importModBtn.click()
+    assert warnings
+    assert cfg.mods == []
+    assert win.modsListWidget.count() == 0
+
+
+def test_setup_dialog_patch_asi_zachfix_and_auto_detect(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+
+    asi_zip = _make_zip_bytes({"winmm.dll": b"ASI_LOADER"})
+    zf_zip = _make_zip_bytes({"scripts/ZachFix.asi": b"ZF", "ZachFix.ini": b"[Display]\nHeight=720\n"})
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "Ultimate-ASI-Loader" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "tag_name": "v4.6",
+                    "assets": [
+                        {"name": "Ultimate-ASI-Loader.zip", "browser_download_url": "https://dl.test/asi.zip"}
+                    ],
+                },
+            )
+        if "dl.test/asi.zip" in url:
+            return httpx.Response(200, content=asi_zip)
+        if "ZachFix/releases/latest" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "tag_name": "1.5",
+                    "assets": [
+                        {"name": "ZachFix.zip", "browser_download_url": "https://dl.test/zf.zip"}
+                    ],
+                },
+            )
+        if "dl.test/zf.zip" in url:
+            return httpx.Response(200, content=zf_zip)
+        return httpx.Response(404)
+
+    gh = GitHubClient(paths.cache_dir, client=httpx.Client(transport=httpx.MockTransport(_handler)))
+    cfg = ManagerConfig(game_dir=str(gdir))
+    dlg = SetupDialog(paths, cfg=cfg, gh=gh)
+    qtbot.addWidget(dlg)
+
+    # Auto-detect returning None preserves existing text
+    monkeypatch.setattr(game_detect, "detect_game_dir", lambda: None)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a: None)
+    dlg.autoDetectBtn.click()
+    assert dlg.gameDirEdit.text() == str(gdir)
+
+    dlg.installAsiBtn.click()
+    assert (gdir / "winmm.dll").read_bytes() == b"ASI_LOADER"
+
+    dlg.applyPatchBtn.click()
+    assert is_laa_patched(gdir / "DP.exe")
+    assert (gdir / "DP.exe.Backup").is_file()
+
+    dlg.revertPatchBtn.click()
+    assert not is_laa_patched(gdir / "DP.exe")
+
+    dlg.installZachfixBtn.click()
+    assert (gdir / "ZachFix.ini").is_file()
+    assert (gdir / "scripts" / "ZachFix.asi").is_file()
+    assert (gdir / "ZachFix" / "textures" / "override").is_dir()
+    assert (gdir / "ZachFix" / "glyphs").is_dir()
+
+    dlg.closeBtn.click()
+    loaded = load_config(paths.config_file)
+    assert loaded.first_run_completed is True
+
+
+def test_ini_settings_dialog_schema_custom_value_switch_save_and_reset(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+
+    mod_zip = tmp_path / "zf.zip"
+    mod_zip.write_bytes(
+        _make_zip_bytes(
+            {
+                "ZachFix.ini": (
+                    "[Display]\n"
+                    "; Window presentation mode\n"
+                    "DisplayMode = CustomBorderless\n"
+                    "RenderWidth = 1280\n"
+                ).encode("utf-8"),
+                "scripts/extra.ini": b"[Extra]\nFlag = 1\n",
+            }
+        )
+    )
+    res = import_archive(mod_zip, "zachfix", paths, mod_name="ZachFix")
+    mod = ModEntry(mod_id="zachfix", name="ZachFix", enabled=True, order=0, files=res.files)
+    cfg = ManagerConfig(game_dir=str(gdir), first_run_completed=True, mods=[mod])
+    deploy_mods(cfg, paths)
+
+    dlg = IniSettingsDialog(mod, paths, cfg=cfg)
+    qtbot.addWidget(dlg)
+
+    assert dlg.iniSelectorCombo.count() == 2
+    idx_zf = dlg.iniSelectorCombo.findText("ZachFix.ini")
+    dlg.iniSelectorCombo.setCurrentIndex(idx_zf)
+
+    combo = dlg.settingsFormContainer.findChild(QComboBox, "field_Display_DisplayMode")
+    edit = dlg.settingsFormContainer.findChild(QLineEdit, "field_Display_RenderWidth")
+    assert combo is not None
+    assert combo.currentText() == "CustomBorderless"
+    assert "Window presentation mode" in combo.toolTip()
+    assert edit is not None
+    assert edit.text() == "1280"
+
+    edit.setText("2560")
+    dlg.saveIniBtn.click()
+
+    assert load_ini(paths.mods_dir / "zachfix" / "ZachFix.ini").get("Display", "RenderWidth") == "2560"
+    assert load_ini(gdir / "ZachFix.ini").get("Display", "RenderWidth") == "2560"
+    assert load_ini(paths.defaults_dir / "zachfix" / "ZachFix.ini").get("Display", "RenderWidth") == "1280"
+
+    # Switch to scripts/extra.ini and verify Display widgets detached
+    idx_extra = dlg.iniSelectorCombo.findText("scripts/extra.ini")
+    dlg.iniSelectorCombo.setCurrentIndex(idx_extra)
+    assert dlg.settingsFormContainer.findChild(QLineEdit, "field_Display_RenderWidth") is None
+    assert dlg.settingsFormContainer.findChild(QLineEdit, "field_Extra_Flag") is not None
+
+    # Switch back and Reset to Default
+    dlg.iniSelectorCombo.setCurrentIndex(idx_zf)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **kw: QMessageBox.StandardButton.Yes)
+    dlg.resetDefaultBtn.click()
+
+    assert load_ini(paths.mods_dir / "zachfix" / "ZachFix.ini").get("Display", "RenderWidth") == "1280"
+    assert load_ini(gdir / "ZachFix.ini").get("Display", "RenderWidth") == "1280"
+    edit_after = dlg.settingsFormContainer.findChild(QLineEdit, "field_Display_RenderWidth")
+    assert edit_after is not None and edit_after.text() == "1280"
+
+
+def test_save_manager_dialog_create_restore_delete_and_missing_sav(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+    cfg = ManagerConfig(game_dir=str(gdir), first_run_completed=True)
+
+    assert SaveBackupDialog is SaveManagerDialog
+    dlg = SaveManagerDialog(paths, cfg=cfg, game_dir=gdir)
+    qtbot.addWidget(dlg)
+
+    # Missing dp.sav warns cleanly
+    warnings: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: warnings.append(str(a)))
+    dlg.createBackupBtn.click()
+    assert len(warnings) == 1
+    assert dlg.backupsTable.rowCount() == 0
+
+    # Create dp.sav and back up
+    sav_file = gdir / "savedata" / "dp.sav"
+    sav_file.parent.mkdir(parents=True)
+    sav_file.write_bytes(b"SAVE_V1")
+    dlg.backupLabelEdit.setText("Chapter1")
+    dlg.createBackupBtn.click()
+    assert dlg.backupsTable.rowCount() == 1
+
+    # Mutate dp.sav then restore -> creates safety backup
+    sav_file.write_bytes(b"SAVE_V2")
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **kw: QMessageBox.StandardButton.Yes)
+    dlg.backupsTable.selectRow(0)
+    dlg.restoreBackupBtn.click()
+    assert sav_file.read_bytes() == b"SAVE_V1"
+    assert dlg.backupsTable.rowCount() == 2
+
+    # Delete top row
+    dlg.backupsTable.selectRow(0)
+    dlg.deleteBackupBtn.click()
+    assert dlg.backupsTable.rowCount() == 1
+
+
+def test_main_entrypoint_and_browse_install_restore_vanilla(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dpmm import main as main_mod
+
+    app_root = tmp_path / "portable"
+    gdir = tmp_path / "game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+    (gdir / "ZachFix.ini").write_text("[Display]\nHeight=480\n", encoding="utf-8")
+
+    res = tmp_path / "res"
+    shutil.copytree(REPO_ROOT / "ui", res / "ui")
+    shutil.copytree(REPO_ROOT / "themes", res / "themes")
+    shutil.copytree(REPO_ROOT / "assets", res / "assets")
+    orig_from_root = AppPaths.from_root
+    monkeypatch.setattr(
+        main_mod.AppPaths,
+        "from_root",
+        classmethod(lambda cls, r, rr=None: orig_from_root(r, res if rr is None else rr)),
+    )
+
+    assert main_mod.main(["--app-root", str(app_root), "--no-first-run"]) == 0
+    for w in QApplication.topLevelWidgets():
+        if isinstance(w, MainWindow):
+            w.close()
+
+    # Browse Mods install + Restore Vanilla
+    zf_zip = _make_zip_bytes({"scripts/ZachFix.asi": b"ZF", "ZachFix.ini": b"[Display]\nHeight=720\n"})
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "ZachFix/releases/latest" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "tag_name": "1.5",
+                    "assets": [
+                        {"name": "ZachFix.zip", "browser_download_url": "https://dl.test/zf.zip"}
+                    ],
+                },
+            )
+        if "dl.test/zf.zip" in url:
+            return httpx.Response(200, content=zf_zip)
+        return httpx.Response(404)
+
+    paths = AppPaths.from_root(app_root, res)
+    paths.ensure_dirs()
+    cfg = ManagerConfig(game_dir=str(gdir), first_run_completed=True)
+    gh = GitHubClient(paths.cache_dir, client=httpx.Client(transport=httpx.MockTransport(_handler)))
+    win = MainWindow(paths, cfg=cfg, gh=gh)
+    qtbot.addWidget(win)
+
+    win.navBrowseModsBtn.click()
+    assert win.catalogListWidget.count() == 1
+    install_btn = win.findChild(QPushButton, "installCatalogBtn_zachfix")
+    assert install_btn is not None
+    install_btn.click()
+
+    assert (gdir / "ZachFix.ini").read_text(encoding="utf-8") == "[Display]\nHeight=720\n"
+    assert win.modsListWidget.count() == 1
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **kw: QMessageBox.StandardButton.Yes)
+    win.restoreVanillaBtn.click()
+    assert (gdir / "ZachFix.ini").read_text(encoding="utf-8") == "[Display]\nHeight=480\n"
+
+
+def test_ui_loader_rejects_path_traversal(tmp_path: Path) -> None:
+    paths = _make_isolated_paths(tmp_path)
+    with pytest.raises(ValueError, match="Invalid UI path"):
+        load_ui(Path("../secret.ui"), paths)
+    with pytest.raises(ValueError, match="Invalid UI path"):
+        load_ui("../secret.ui", paths)
+
+
+def test_ini_settings_dialog_reset_with_extra_key_does_not_reinsert_on_save(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _make_isolated_paths(tmp_path)
+    mod_zip = tmp_path / "extra_key.zip"
+    mod_zip.write_bytes(_make_zip_bytes({"scripts/custom.ini": b"[General]\nMode = 1\n"}))
+    res = import_archive(mod_zip, "custom_mod", paths, mod_name="Custom Mod")
+    mod = ModEntry(mod_id="custom_mod", name="Custom Mod", enabled=False, order=0, files=res.files)
+    cfg = ManagerConfig(first_run_completed=True, mods=[mod])
+
+    staging_ini = paths.mods_dir / "custom_mod" / "scripts" / "custom.ini"
+    staging_ini.write_text("[General]\nMode = 2\nExtraKey = tempval\n", encoding="utf-8")
+
+    dlg = IniSettingsDialog(mod, paths, cfg=cfg)
+    qtbot.addWidget(dlg)
+
+    assert dlg.settingsFormContainer.findChild(QLineEdit, "field_General_ExtraKey") is not None
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **kw: QMessageBox.StandardButton.Yes)
+    dlg.resetDefaultBtn.click()
+    assert dlg.settingsFormContainer.findChild(QLineEdit, "field_General_ExtraKey") is None
+
+    dlg.saveIniBtn.click()
+    saved = load_ini(staging_ini)
+    assert saved.get("General", "Mode") == "1"
+    assert saved.get("General", "ExtraKey") is None
+
