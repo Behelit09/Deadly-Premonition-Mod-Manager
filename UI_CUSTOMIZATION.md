@@ -63,17 +63,17 @@ QPushButton#launchGameBtn {
     font-weight: 600;
 }
 
-/* Dynamically generated row and INI form widgets */
-QCheckBox#modEnableCheck {
+/* Dynamically generated mod/catalog row widgets (per-mod IDs use #<prefix>_<mod_id>, e.g. QPushButton#modSettingsBtn_zachfix) */
+QListWidget#modsListWidget QCheckBox {
     spacing: 8px;
 }
 
-QLabel#modNameLabel {
+QListWidget#modsListWidget QLabel {
     font-weight: 600;
 }
 
-QPushButton#modSettingsBtn,
-QPushButton#installCatalogBtn {
+QListWidget#modsListWidget QPushButton,
+QListWidget#catalogListWidget QPushButton {
     padding: 4px 10px;
 }
 ```

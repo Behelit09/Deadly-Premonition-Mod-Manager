@@ -16,6 +16,11 @@ if "%~1"=="" (
     set "TARGET_UI=%SCRIPT_DIR%ui\main_window.ui"
 ) else (
     set "TARGET_UI=%~1"
+    if not exist "%~1" (
+        if exist "%SCRIPT_DIR%%~1" (
+            set "TARGET_UI=%SCRIPT_DIR%%~1"
+        )
+    )
 )
 
 if not exist "%TARGET_UI%" (
