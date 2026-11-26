@@ -489,7 +489,6 @@ def _build_ui_xmls() -> dict[str, str]:
        <item><widget class="QPushButton" name="navBrowseModsBtn"><property name="text"><string>Browse Mods</string></property></widget></item>
        <item><widget class="QPushButton" name="openSetupBtn"><property name="text"><string>Setup</string></property></widget></item>
        <item><widget class="QPushButton" name="openSaveManagerBtn"><property name="text"><string>Save Backup Manager</string></property></widget></item>
-       <item><widget class="QPushButton" name="reloadThemeBtn"><property name="text"><string>Reload Theme</string></property></widget></item>
       </layout>
      </widget>
     </item>
@@ -544,10 +543,8 @@ def _build_ui_xmls() -> dict[str, str]:
    <item><widget class="QPushButton" name="applyPatchBtn"><property name="text"><string>Apply 4GB Patch</string></property></widget></item>
    <item><widget class="QPushButton" name="revertPatchBtn"><property name="text"><string>Revert 4GB Patch</string></property></widget></item>
    <item><widget class="QLabel" name="reshadeStatusLabel"><property name="text"><string>ReShade: Not Detected</string></property></widget></item>
-   <item><widget class="QPushButton" name="detectReshadeBtn"><property name="text"><string>Detect ReShade</string></property></widget></item>
+   <item><widget class="QPushButton" name="detectReshadeBtn"><property name="text"><string>Install ReShade</string></property></widget></item>
    <item><widget class="QCheckBox" name="reshadeEnableCheck"><property name="text"><string>Enable ReShade</string></property></widget></item>
-   <item><widget class="QLabel" name="zachfixStatusLabel"><property name="text"><string>ZachFix: Not Installed</string></property></widget></item>
-   <item><widget class="QPushButton" name="installZachfixBtn"><property name="text"><string>Install ZachFix</string></property></widget></item>
    <item><widget class="QRadioButton" name="apiDx9Radio"><property name="text"><string>DirectX 9</string></property></widget></item>
    <item><widget class="QRadioButton" name="apiVulkanRadio"><property name="text"><string>Vulkan (DXVK)</string></property></widget></item>
    <item><widget class="QCheckBox" name="hkcuVulkanCheck"><property name="text"><string>Register HKCU Vulkan Layer</string></property></widget></item>

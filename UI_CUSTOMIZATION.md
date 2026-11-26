@@ -79,7 +79,9 @@ QListWidget#catalogListWidget QPushButton {
 ```
 
 3. Save `themes/default.qss`.
-4. Click **Reload Theme** (`reloadThemeBtn`) in the bottom-left sidebar of the running application to preview your QSS changes immediately without restarting.
+4. Restart **Deadly Premonition Mod Manager** to preview your updated theme and `.ui` changes.
+
+> **Custom Background Artwork:** You can replace `media/DP2.jpg` (Main Window frosted background) or `media/York_Character_Art-e1622018782835-327x1024.png` (Setup Dialog right-side artwork) in the `media/` folder beside the application.
 
 ---
 
@@ -97,7 +99,6 @@ Every `objectName` listed below must remain present inside its `.ui` file so the
 | `navBrowseModsBtn` | `QPushButton` | Switch to **Browse Mods** page |
 | `openSetupBtn` | `QPushButton` | Open the Setup Dialog |
 | `openSaveManagerBtn` | `QPushButton` | Open the Save Backup Manager Dialog |
-| `reloadThemeBtn` | `QPushButton` | Live-reload `themes/default.qss` |
 | `pageStack` | `QStackedWidget` | Container switching between pages |
 | `myModsPage` | `QWidget` | **My Mods** page container |
 | `browseModsPage` | `QWidget` | **Browse Mods** page container |
@@ -126,10 +127,9 @@ Every `objectName` listed below must remain present inside its `.ui` file so the
 | `applyPatchBtn` | `QPushButton` | Apply 4GB LAA patch to `DP.exe` |
 | `revertPatchBtn` | `QPushButton` | Revert `DP.exe` from `DP.exe.Backup` |
 | `reshadeStatusLabel` | `QLabel` | ReShade 32-bit detection status text |
-| `detectReshadeBtn` | `QPushButton` | Scan `mods_source/` for ReShade 32-bit |
+| `openModsSourceBtn` | `QPushButton` | Open `mods_source/` folder (optional) |
+| `detectReshadeBtn` | `QPushButton` | Install ReShade 32-bit from `mods_source/` |
 | `reshadeEnableCheck` | `QCheckBox` | Enable ReShade 32-bit with Graphics API |
-| `zachfixStatusLabel` | `QLabel` | ZachFix installation status text |
-| `installZachfixBtn` | `QPushButton` | Download, install, and enable ZachFix |
 | `apiDx9Radio` | `QRadioButton` | Select DirectX 9 graphics API |
 | `apiVulkanRadio` | `QRadioButton` | Select Vulkan (DXVK) graphics API |
 | `hkcuVulkanCheck` | `QCheckBox` | Register HKCU Vulkan implicit layer |

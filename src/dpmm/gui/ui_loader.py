@@ -6,7 +6,8 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 from pathlib import Path
 
-from PySide6.QtCore import QFile, QIODevice, QObject
+from PySide6.QtCore import QFile, QIODevice, QObject, QRect, QSize, Qt
+from PySide6.QtGui import QPixmap
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -20,7 +21,6 @@ REQUIRED_OBJECT_NAMES: dict[str, tuple[str, ...]] = {
         "navBrowseModsBtn",
         "openSetupBtn",
         "openSaveManagerBtn",
-        "reloadThemeBtn",
         "pageStack",
         "myModsPage",
         "browseModsPage",
@@ -48,8 +48,6 @@ REQUIRED_OBJECT_NAMES: dict[str, tuple[str, ...]] = {
         "reshadeStatusLabel",
         "detectReshadeBtn",
         "reshadeEnableCheck",
-        "zachfixStatusLabel",
-        "installZachfixBtn",
         "apiDx9Radio",
         "apiVulkanRadio",
         "hkcuVulkanCheck",
@@ -208,3 +206,45 @@ def reload_theme(
 ) -> str:
     """Re-read and re-apply QSS stylesheet onto QApplication."""
     return load_theme(app, paths, name=name)
+
+
+def center_on_screen(widget: QWidget) -> None:
+    """Move *widget* to the center of its current or primary screen's available geometry."""
+    screen = widget.screen() or QApplication.primaryScreen()
+    if screen is None:
+        return
+    avail = screen.availableGeometry()
+    hint = widget.sizeHint()
+    w = max(widget.width(), hint.width())
+    h = max(widget.height(), hint.height())
+    x = avail.x() + max(0, (avail.width() - w) // 2)
+    y = avail.y() + max(0, (avail.height() - h) // 2)
+    widget.move(x, y)
+
+
+def make_frosted_pixmap(src: QPixmap, target_size: QSize, blur_factor: int = 7) -> QPixmap:
+    """Scale and softly blur *src* to cover *target_size* for a frosted-glass backdrop."""
+    if src.isNull() or target_size.width() <= 0 or target_size.height() <= 0:
+        return QPixmap()
+
+    scaled = src.scaled(
+        target_size,
+        Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    crop_x = max(0, (scaled.width() - target_size.width()) // 2)
+    crop_y = max(0, (scaled.height() - target_size.height()) // 2)
+    cropped = scaled.copy(QRect(crop_x, crop_y, target_size.width(), target_size.height()))
+
+    factor = max(1, blur_factor)
+    down_size = QSize(max(1, target_size.width() // factor), max(1, target_size.height() // factor))
+    soft = cropped.scaled(
+        down_size,
+        Qt.AspectRatioMode.IgnoreAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    return soft.scaled(
+        target_size,
+        Qt.AspectRatioMode.IgnoreAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )

@@ -1,143 +1,182 @@
-/* Deadly Premonition Mod Manager - Default Dark Slate Theme */
+/* Deadly Premonition Mod Manager — Red Room & Greenvale Frosted Theme */
 
-QMainWindow#mainWindow,
-QDialog {
-    background-color: #181c22;
-    color: #e6ebf2;
+QMainWindow#mainWindow {
+    background-color: #140d0f;
+    color: #f3eae4;
     font-family: "Segoe UI", sans-serif;
     font-size: 10pt;
 }
 
+QDialog {
+    background-color: #160f11;
+    color: #f3eae4;
+    font-family: "Segoe UI", sans-serif;
+    font-size: 10pt;
+}
+
+QWidget#centralWidget,
+QWidget#contentContainer,
+QStackedWidget#pageStack,
+QWidget#myModsPage,
+QWidget#browseModsPage {
+    background: transparent;
+}
+
 QWidget#sidebarWidget {
-    background-color: #12151a;
-    border-right: 1px solid #2b323d;
+    background-color: rgba(18, 10, 13, 195);
+    border-right: 1px solid rgba(180, 56, 64, 115);
+}
+
+QLabel#sidebarTitleLabel,
+QLabel#browseTitleLabel {
+    color: #e2b98a;
+    font-weight: 700;
+    font-size: 11pt;
 }
 
 QWidget#sidebarWidget QPushButton {
-    background-color: #1f252e;
-    color: #e6ebf2;
-    border: 1px solid #2e3744;
-    border-radius: 5px;
+    background-color: rgba(38, 20, 25, 205);
+    color: #f3eae4;
+    border: 1px solid rgba(150, 56, 64, 110);
+    border-radius: 6px;
     padding: 8px 12px;
     text-align: left;
+    min-height: 20px;
 }
 
 QWidget#sidebarWidget QPushButton:hover {
-    background-color: #2a3340;
-    border-color: #4f7cac;
+    background-color: rgba(120, 26, 35, 225);
+    border-color: #d94c56;
 }
 
 QWidget#sidebarWidget QPushButton:pressed {
-    background-color: #192029;
+    background-color: rgba(90, 18, 25, 235);
 }
 
 QPushButton {
-    background-color: #262d38;
-    color: #e6ebf2;
-    border: 1px solid #394352;
-    border-radius: 4px;
-    padding: 6px 12px;
+    background-color: rgba(52, 26, 31, 228);
+    color: #f5ede7;
+    border: 1px solid rgba(176, 66, 74, 145);
+    border-radius: 5px;
+    padding: 6px 14px;
+    min-height: 20px;
 }
 
 QPushButton:hover {
-    background-color: #323c4b;
-    border-color: #5b89bd;
+    background-color: rgba(132, 28, 37, 238);
+    border-color: #e05660;
+}
+
+QPushButton:pressed {
+    background-color: rgba(94, 18, 25, 242);
 }
 
 QPushButton:disabled {
-    background-color: #1c2026;
-    color: #6b7482;
-    border-color: #262c35;
+    background-color: rgba(28, 19, 22, 175);
+    color: #82716d;
+    border-color: rgba(84, 58, 62, 100);
 }
 
 QPushButton#launchGameBtn,
-QPushButton#saveIniBtn {
-    background-color: #2c6e49;
-    border-color: #3d9162;
+QPushButton#saveIniBtn,
+QPushButton#applyGraphicsBtn {
+    background-color: rgba(150, 26, 36, 240);
+    border-color: #df525c;
     font-weight: 600;
 }
 
 QPushButton#launchGameBtn:hover,
-QPushButton#saveIniBtn:hover {
-    background-color: #358357;
+QPushButton#saveIniBtn:hover,
+QPushButton#applyGraphicsBtn:hover {
+    background-color: rgba(182, 34, 46, 245);
 }
 
 QLabel {
-    color: #e6ebf2;
+    color: #f3eae4;
+    background: transparent;
 }
 
 QLabel#conflictBannerLabel {
-    background-color: #4a2323;
-    color: #ffd6d6;
-    border: 1px solid #914040;
-    border-radius: 4px;
+    background-color: rgba(110, 24, 30, 215);
+    color: #ffe2dc;
+    border: 1px solid #d1565e;
+    border-radius: 5px;
     padding: 6px 10px;
     font-weight: 600;
 }
 
 QLabel#statusLabel,
 QLabel#saveStatusLabel {
-    color: #a9b4c4;
+    color: #d6c3b4;
 }
 
 QListWidget,
 QTableWidget,
 QScrollArea {
-    background-color: #1e232b;
-    color: #e6ebf2;
-    border: 1px solid #2f3744;
-    border-radius: 4px;
+    background-color: rgba(20, 12, 15, 178);
+    color: #f3eae4;
+    border: 1px solid rgba(215, 178, 148, 60);
+    border-radius: 7px;
 }
 
 QListWidget::item {
-    padding: 4px;
-    border-bottom: 1px solid #262c36;
+    padding: 2px 4px;
+    border-bottom: 1px solid rgba(215, 178, 148, 32);
 }
 
 QListWidget::item:selected,
 QTableWidget::item:selected {
-    background-color: #2d4663;
+    background-color: rgba(145, 28, 38, 155);
     color: #ffffff;
 }
 
 QHeaderView::section {
-    background-color: #232933;
-    color: #cfd7e3;
-    border: 1px solid #2f3744;
+    background-color: rgba(34, 19, 24, 225);
+    color: #e2b98a;
+    border: 1px solid rgba(176, 66, 74, 90);
     padding: 5px 8px;
 }
 
 QLineEdit,
 QComboBox {
-    background-color: #14181e;
-    color: #e6ebf2;
-    border: 1px solid #36404f;
-    border-radius: 4px;
+    background-color: rgba(18, 11, 14, 215);
+    color: #f3eae4;
+    border: 1px solid rgba(184, 134, 108, 115);
+    border-radius: 5px;
     padding: 5px 8px;
+    min-height: 18px;
 }
 
 QLineEdit:focus,
 QComboBox:focus {
-    border-color: #5b89bd;
+    border-color: #d94c56;
 }
 
 QCheckBox,
 QRadioButton {
-    color: #e6ebf2;
+    color: #f3eae4;
     spacing: 6px;
+    background: transparent;
 }
 
 QGroupBox {
-    border: 1px solid #2f3744;
-    border-radius: 5px;
-    margin-top: 10px;
-    padding-top: 10px;
+    background-color: rgba(22, 13, 16, 205);
+    border: 1px solid rgba(176, 56, 64, 110);
+    border-radius: 7px;
+    margin-top: 12px;
+    padding: 12px 10px 8px 10px;
     font-weight: 600;
 }
 
 QGroupBox::title {
     subcontrol-origin: margin;
     left: 10px;
-    padding: 0 4px;
-    color: #9ec1e6;
+    padding: 0 6px;
+    color: #e2b98a;
+}
+
+QStatusBar {
+    background-color: rgba(16, 9, 12, 205);
+    color: #d6c3b4;
+    border-top: 1px solid rgba(176, 56, 64, 90);
 }

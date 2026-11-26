@@ -627,6 +627,80 @@ def apply_graphics_api(
     )
 
 
+def is_reshade_installed(
+    game_dir: Path,
+    api: Literal["dx9", "vulkan"],
+    reshade_enabled: bool = True,
+) -> bool:
+    """Return True if ReShade 32-bit files appear installed for the selected *api*."""
+    target_game = Path(game_dir)
+    if not target_game.is_dir():
+        return False
+    if api == "vulkan":
+        return (target_game / "ReShade32.dll").is_file() and (target_game / "ReShade32.json").is_file()
+    return reshade_enabled and (target_game / "d3d9.dll").is_file()
+
+
+def install_reshade_to_game(
+    game_dir: Path,
+    paths: AppPaths,
+    api: Literal["dx9", "vulkan"],
+    *,
+    hkcu_layer: bool = False,
+) -> GraphicsStatus:
+    """Install ReShade 32-bit from mods_source/ into *game_dir* without downloading DXVK."""
+    target_game = Path(game_dir)
+    if not target_game.is_dir():
+        raise FileNotFoundError(f"Game directory does not exist: {target_game}")
+    if api not in ("dx9", "vulkan"):
+        raise ValueError(f"Unsupported graphics API: {api!r}")
+
+    paths.ensure_dirs()
+    src = detect_reshade_source(paths.mods_source_dir)
+    if src is None:
+        raise FileNotFoundError("No ReShade 32-bit source found in mods_source/")
+
+    d3d9_path = target_game / "d3d9.dll"
+    rs_dll_path = target_game / "ReShade32.dll"
+    rs_json_path = target_game / "ReShade32.json"
+    warnings: list[str] = []
+
+    if api == "dx9":
+        rs_json_path.unlink(missing_ok=True)
+        set_hkcu_vulkan_implicit_layer(rs_json_path, False)
+        with tempfile.TemporaryDirectory(dir=paths.cache_dir, prefix=".tmp_rs_") as tmp_dir:
+            artifacts = extract_reshade(src, Path(tmp_dir))
+            _atomic_copy_file(artifacts.dll_path, d3d9_path)
+        rs_dll_path.unlink(missing_ok=True)
+        return GraphicsStatus(
+            api="dx9",
+            reshade_active=True,
+            hkcu_layer_registered=False,
+            d3d9_path=d3d9_path,
+            reshade_dll_path=None,
+            reshade_json_path=None,
+            warnings=warnings,
+        )
+
+    artifacts = extract_reshade(src, target_game)
+    if artifacts.json_path is None:
+        _atomic_write_bytes(rs_json_path, _default_reshade_layer_json())
+    set_hkcu_vulkan_implicit_layer(rs_json_path, hkcu_layer)
+    if not d3d9_path.is_file():
+        warnings.append(
+            "DXVK (d3d9.dll) is not installed yet — click Apply Graphics API to download and install DXVK for Vulkan."
+        )
+    return GraphicsStatus(
+        api="vulkan",
+        reshade_active=True,
+        hkcu_layer_registered=hkcu_layer,
+        d3d9_path=d3d9_path if d3d9_path.is_file() else None,
+        reshade_dll_path=artifacts.dll_path,
+        reshade_json_path=rs_json_path,
+        warnings=warnings,
+    )
+
+
 def build_launch_env(
     game_dir: Path,
     api: Literal["dx9", "vulkan"],

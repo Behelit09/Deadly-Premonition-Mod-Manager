@@ -239,10 +239,9 @@ def test_e2e_f11_t1_01_startup_and_sidebar_navigation(qapp, qtbot, e2e_env, monk
     nav_browse = _find_widget(win, "navBrowseModsBtn")
     open_setup = _find_widget(win, "openSetupBtn")
     open_save = _find_widget(win, "openSaveManagerBtn")
-    reload_theme = _find_widget(win, "reloadThemeBtn")
 
     assert stack.currentWidget() is my_page
-    for btn in (open_setup, open_save, reload_theme):
+    for btn in (open_setup, open_save):
         assert btn.isEnabled() and btn.isVisible()
 
     qtbot.mouseClick(nav_browse, Qt.MouseButton.LeftButton)
@@ -815,19 +814,11 @@ def test_e2e_f12_t1_02_setup_dialog_full_hardware_platform_actions(
     qapp.processEvents()
     assert (e2e_env.game_dir / "winmm.dll").is_file()
 
-    # ReShade detect + enable
+    # ReShade install + enable
     qtbot.mouseClick(_find_widget(dlg, "detectReshadeBtn"), Qt.MouseButton.LeftButton)
     qapp.processEvents()
     reshade_chk = _find_widget(dlg, "reshadeEnableCheck")
-    if not reshade_chk.isChecked():
-        reshade_chk.click()
-        qapp.processEvents()
-
-    # ZachFix install
-    qtbot.mouseClick(_find_widget(dlg, "installZachfixBtn"), Qt.MouseButton.LeftButton)
-    qapp.processEvents()
-    assert (e2e_env.game_dir / "ZachFix" / "textures" / "override").is_dir()
-    assert (e2e_env.game_dir / "ZachFix" / "glyphs").is_dir()
+    assert reshade_chk.isChecked()
 
     # Vulkan + HKCU + Apply Graphics
     vulkan_radio = _find_widget(dlg, "apiVulkanRadio")
@@ -1153,7 +1144,7 @@ def test_e2e_f12_t2_02_setup_dialog_auto_detect_when_no_install_found(
     assert edit.text() == str(e2e_env.game_dir)
     assert msg_calls or any(
         _find_widget(dlg, lbl).text().strip() != ""
-        for lbl in ("patchStatusLabel", "asiStatusLabel", "zachfixStatusLabel")
+        for lbl in ("patchStatusLabel", "asiStatusLabel", "reshadeStatusLabel")
     )
 
 

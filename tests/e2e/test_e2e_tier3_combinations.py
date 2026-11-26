@@ -703,12 +703,13 @@ def test_t3_10_ui_override_and_live_qss_reload_in_main_window(
     assert status_lbl is not None
 
     qss_file.write_text("QMainWindow { background-color: #445566; }\n", encoding="utf-8")
-    reload_btn = win.findChild(QPushButton, "reloadThemeBtn")
+    from dpmm.gui.ui_loader import reload_theme
+
     nav_browse = win.findChild(QPushButton, "navBrowseModsBtn")
     stack = win.findChild(QStackedWidget, "pageStack")
-    assert reload_btn and nav_browse and stack
+    assert nav_browse and stack
 
-    reload_btn.click()
+    reload_theme(qapp, paths)
     assert "#445566" in qapp.styleSheet()
 
     nav_browse.click()
@@ -1009,14 +1010,13 @@ def test_t3_15_setup_dialog_full_workflow_and_api_toggling(
         asi_btn = dlg.findChild(QPushButton, "installAsiBtn")
         detect_rs = dlg.findChild(QPushButton, "detectReshadeBtn")
         rs_chk = dlg.findChild(QCheckBox, "reshadeEnableCheck")
-        zf_btn = dlg.findChild(QPushButton, "installZachfixBtn")
         dx9_rad = dlg.findChild(QRadioButton, "apiDx9Radio")
         vk_rad = dlg.findChild(QRadioButton, "apiVulkanRadio")
         hkcu_chk = dlg.findChild(QCheckBox, "hkcuVulkanCheck")
         apply_gfx = dlg.findChild(QPushButton, "applyGraphicsBtn")
         assert all([
             browse_btn, game_edit, patch_btn, asi_btn, detect_rs, rs_chk,
-            zf_btn, dx9_rad, vk_rad, hkcu_chk, apply_gfx,
+            dx9_rad, vk_rad, hkcu_chk, apply_gfx,
         ])
 
         browse_btn.click()
@@ -1025,8 +1025,7 @@ def test_t3_15_setup_dialog_full_workflow_and_api_toggling(
         patch_btn.click()
         asi_btn.click()
         detect_rs.click()
-        rs_chk.setChecked(True)
-        zf_btn.click()
+        assert rs_chk.isChecked()
 
         vk_rad.setChecked(True)
         hkcu_chk.setChecked(True)
@@ -1038,10 +1037,8 @@ def test_t3_15_setup_dialog_full_workflow_and_api_toggling(
         assert (game_dir / "ReShade32.json").is_file()
         assert (game_dir / "d3d9.dll").is_file()
         expected_rs_bytes = (game_dir / "ReShade32.dll").read_bytes()
-        assert (game_dir / "ZachFix" / "textures" / "override").is_dir()
-        assert (game_dir / "ZachFix" / "glyphs").is_dir()
 
-        for lbl_name in ("patchStatusLabel", "asiStatusLabel", "reshadeStatusLabel", "zachfixStatusLabel"):
+        for lbl_name in ("patchStatusLabel", "asiStatusLabel", "reshadeStatusLabel"):
             lbl = dlg.findChild(QLabel, lbl_name)
             assert lbl is not None and lbl.text().strip()
 

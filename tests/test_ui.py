@@ -48,6 +48,8 @@ def _make_isolated_paths(tmp_path: Path) -> AppPaths:
     shutil.copytree(REPO_ROOT / "ui", res / "ui")
     shutil.copytree(REPO_ROOT / "themes", res / "themes")
     shutil.copytree(REPO_ROOT / "assets", res / "assets")
+    if (REPO_ROOT / "media").is_dir():
+        shutil.copytree(REPO_ROOT / "media", res / "media")
     paths = AppPaths.from_root(tmp_path / "app", res)
     paths.ensure_dirs()
     return paths
@@ -280,11 +282,8 @@ def test_setup_dialog_patch_asi_zachfix_and_auto_detect(
     dlg.revertPatchBtn.click()
     assert not is_laa_patched(gdir / "DP.exe")
 
-    dlg.installZachfixBtn.click()
-    assert (gdir / "ZachFix.ini").is_file()
-    assert (gdir / "scripts" / "ZachFix.asi").is_file()
-    assert (gdir / "ZachFix" / "textures" / "override").is_dir()
-    assert (gdir / "ZachFix" / "glyphs").is_dir()
+    assert dlg.findChild(QPushButton, "installZachfixBtn") is None
+    assert dlg.findChild(QLabel, "zachfixStatusLabel") is None
 
     dlg.closeBtn.click()
     loaded = load_config(paths.config_file)
@@ -665,4 +664,97 @@ def test_main_window_install_catalog_entry_query_url_and_blocks_unsafe_filenames
     assert dl_calls == []
     assert len(warnings) == 2
     assert [m.mod_id for m in cfg.mods] == ["cool_mod"]
+
+
+def test_beta02_removed_buttons_first_launch_zachfix_reshade_centering_and_row_heights(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+
+    # Media resolution works for DP2.jpg and York art
+    assert paths.resolve_media_file("DP2.jpg").is_file()
+    assert paths.resolve_media_file("York_Character_Art-e1622018782835-327x1024.png").is_file()
+
+    # Drop a ReShade_Setup_6.8.0.exe SFX ZIP into mods_source/
+    sfx_path = paths.mods_source_dir / "ReShade_Setup_6.8.0.exe"
+    sfx_path.write_bytes(
+        b"MZ"
+        + _make_zip_bytes(
+            {
+                "ReShade32.dll": b"RS32_BYTES",
+                "ReShade32.json": b'{"file_format_version":"1.0.0","layer":{"name":"VK_LAYER_reshade"}}',
+            }
+        )
+    )
+
+    zf_zip = _make_zip_bytes({"scripts/ZachFix.asi": b"ZF", "ZachFix.ini": b"[Display]\nHeight=720\n"})
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "ZachFix/releases/latest" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "tag_name": "v0.2.6",
+                    "assets": [
+                        {"name": "ZachFix.zip", "browser_download_url": "https://dl.test/zf.zip"}
+                    ],
+                },
+            )
+        if "dl.test/zf.zip" in url:
+            return httpx.Response(200, content=zf_zip)
+        return httpx.Response(404)
+
+    gh = GitHubClient(paths.cache_dir, client=httpx.Client(transport=httpx.MockTransport(_handler)))
+    cfg = ManagerConfig(game_dir=str(gdir), first_run_completed=False)
+    win = MainWindow(paths, cfg=cfg, gh=gh)
+    qtbot.addWidget(win)
+
+    assert win.findChild(QPushButton, "reloadThemeBtn") is None
+
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **kw: QMessageBox.StandardButton.Ok)
+    monkeypatch.setattr(SetupDialog, "exec", lambda self: 1)
+
+    win.show()
+    qtbot.waitUntil(lambda: (gdir / "ZachFix.ini").is_file(), timeout=3000)
+
+    assert (gdir / "scripts" / "ZachFix.asi").is_file()
+    assert (gdir / "ZachFix" / "textures" / "override").is_dir()
+    assert (gdir / "ZachFix" / "glyphs").is_dir()
+    assert win.modsListWidget.count() == 1
+    assert win.modsListWidget.item(0).sizeHint().height() >= 48
+    settings_btn = win.findChild(QPushButton, "modSettingsBtn_zachfix")
+    assert settings_btn is not None and settings_btn.minimumHeight() >= 30
+
+    # Catalog row height check too
+    win.navBrowseModsBtn.click()
+    assert win.catalogListWidget.count() == 1
+    assert win.catalogListWidget.item(0).sizeHint().height() >= 48
+
+    # SetupDialog centers on show and Install ReShade installs directly
+    dlg = SetupDialog(paths, cfg=cfg, gh=gh)
+    qtbot.addWidget(dlg)
+    dlg.move(0, 0)
+    dlg.show()
+    QApplication.processEvents()
+    avail = (dlg.screen() or QApplication.primaryScreen()).availableGeometry()
+    if avail.width() > dlg.width() + 20:
+        assert dlg.x() > 0 or dlg.y() > 0
+
+    dlg.apiVulkanRadio.setChecked(True)
+    dlg.detectReshadeBtn.click()
+    assert (gdir / "ReShade32.dll").read_bytes() == b"RS32_BYTES"
+    assert (gdir / "ReShade32.json").is_file()
+    assert dlg.reshadeEnableCheck.isChecked()
+    assert "Installed (Vulkan)" in dlg.reshadeStatusLabel.text()
+
+    dlg.apiDx9Radio.setChecked(True)
+    dlg.detectReshadeBtn.click()
+    assert (gdir / "d3d9.dll").read_bytes() == b"RS32_BYTES"
+    assert not (gdir / "ReShade32.json").exists()
+    assert "Installed (DX9)" in dlg.reshadeStatusLabel.text()
+
 

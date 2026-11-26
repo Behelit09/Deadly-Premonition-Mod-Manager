@@ -21,6 +21,7 @@ class AppPaths:
     themes_dir: Path
     ui_dir: Path
     assets_dir: Path
+    media_dir: Path
     config_file: Path
     manifest_file: Path
 
@@ -46,6 +47,7 @@ class AppPaths:
             themes_dir=resolved_app / "themes",
             ui_dir=resolved_res / "ui",
             assets_dir=resolved_res / "assets",
+            media_dir=resolved_app / "media",
             config_file=resolved_app / "config.json",
             manifest_file=resolved_app / "deploy_manifest.json",
         )
@@ -74,3 +76,9 @@ class AppPaths:
         if custom.is_file():
             return custom
         return self.resource_root / "themes" / name
+
+    def resolve_media_file(self, name: str) -> Path:
+        custom = self.media_dir / name
+        if custom.is_file():
+            return custom
+        return self.resource_root / "media" / name

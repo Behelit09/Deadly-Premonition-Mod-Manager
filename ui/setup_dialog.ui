@@ -6,143 +6,85 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>640</width>
-    <height>560</height>
+    <width>840</width>
+    <height>540</height>
    </rect>
+  </property>
+  <property name="minimumSize">
+   <size>
+    <width>780</width>
+    <height>500</height>
+   </size>
   </property>
   <property name="windowTitle">
    <string>Setup — Deadly Premonition Mod Manager</string>
   </property>
-  <layout class="QVBoxLayout" name="setupRootLayout">
+  <layout class="QHBoxLayout" name="setupRootLayout">
    <property name="spacing">
-    <number>10</number>
+    <number>12</number>
+   </property>
+   <property name="leftMargin">
+    <number>14</number>
+   </property>
+   <property name="topMargin">
+    <number>14</number>
+   </property>
+   <property name="rightMargin">
+    <number>14</number>
+   </property>
+   <property name="bottomMargin">
+    <number>14</number>
    </property>
    <item>
-    <widget class="QGroupBox" name="gameFolderGroup">
-     <property name="title">
-      <string>Game Folder (DP.exe)</string>
+    <layout class="QVBoxLayout" name="setupControlsLayout">
+     <property name="spacing">
+      <number>10</number>
      </property>
-     <layout class="QHBoxLayout" name="gameFolderLayout">
-      <item>
-       <widget class="QLineEdit" name="gameDirEdit">
-        <property name="placeholderText">
-         <string>Select folder containing DP.exe...</string>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QPushButton" name="browseGameDirBtn">
-        <property name="text">
-         <string>Browse...</string>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QPushButton" name="autoDetectBtn">
-        <property name="text">
-         <string>Auto-Detect</string>
-        </property>
-       </widget>
-      </item>
-     </layout>
-    </widget>
-   </item>
-   <item>
-    <widget class="QGroupBox" name="asiGroup">
-     <property name="title">
-      <string>Ultimate ASI Loader (Win32)</string>
-     </property>
-     <layout class="QHBoxLayout" name="asiLayout">
-      <item>
-       <widget class="QLabel" name="asiStatusLabel">
-        <property name="text">
-         <string>Not checked</string>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <spacer name="asiSpacer">
-        <property name="orientation">
-         <enum>Qt::Orientation::Horizontal</enum>
-        </property>
-        <property name="sizeHint" stdset="0">
-         <size>
-          <width>40</width>
-          <height>20</height>
-         </size>
-        </property>
-       </spacer>
-      </item>
-      <item>
-       <widget class="QPushButton" name="installAsiBtn">
-        <property name="text">
-         <string>Install ASI Loader</string>
-        </property>
-       </widget>
-      </item>
-     </layout>
-    </widget>
-   </item>
-   <item>
-    <widget class="QGroupBox" name="patchGroup">
-     <property name="title">
-      <string>4GB Large-Address-Aware (LAA) Patcher</string>
-     </property>
-     <layout class="QHBoxLayout" name="patchLayout">
-      <item>
-       <widget class="QLabel" name="patchStatusLabel">
-        <property name="text">
-         <string>Not checked</string>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <spacer name="patchSpacer">
-        <property name="orientation">
-         <enum>Qt::Orientation::Horizontal</enum>
-        </property>
-        <property name="sizeHint" stdset="0">
-         <size>
-          <width>40</width>
-          <height>20</height>
-         </size>
-        </property>
-       </spacer>
-      </item>
-      <item>
-       <widget class="QPushButton" name="applyPatchBtn">
-        <property name="text">
-         <string>Apply 4GB Patch</string>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QPushButton" name="revertPatchBtn">
-        <property name="text">
-         <string>Revert Patch</string>
-        </property>
-       </widget>
-      </item>
-     </layout>
-    </widget>
-   </item>
-   <item>
-    <widget class="QGroupBox" name="reshadeGroup">
-     <property name="title">
-      <string>ReShade (32-bit in mods_source/)</string>
-     </property>
-     <layout class="QVBoxLayout" name="reshadeLayout">
-      <item>
-       <layout class="QHBoxLayout" name="reshadeRowLayout">
+     <item>
+      <widget class="QGroupBox" name="gameFolderGroup">
+       <property name="title">
+        <string>Game Folder (DP.exe)</string>
+       </property>
+       <layout class="QHBoxLayout" name="gameFolderLayout">
         <item>
-         <widget class="QLabel" name="reshadeStatusLabel">
+         <widget class="QLineEdit" name="gameDirEdit">
+          <property name="placeholderText">
+           <string>Select folder containing DP.exe...</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="browseGameDirBtn">
+          <property name="text">
+           <string>Browse...</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="autoDetectBtn">
+          <property name="text">
+           <string>Auto-Detect</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </item>
+     <item>
+      <widget class="QGroupBox" name="asiGroup">
+       <property name="title">
+        <string>Ultimate ASI Loader (Win32)</string>
+       </property>
+       <layout class="QHBoxLayout" name="asiLayout">
+        <item>
+         <widget class="QLabel" name="asiStatusLabel">
           <property name="text">
            <string>Not checked</string>
           </property>
          </widget>
         </item>
         <item>
-         <spacer name="reshadeSpacer">
+         <spacer name="asiSpacer">
           <property name="orientation">
            <enum>Qt::Orientation::Horizontal</enum>
           </property>
@@ -155,140 +97,210 @@
          </spacer>
         </item>
         <item>
-         <widget class="QPushButton" name="detectReshadeBtn">
+         <widget class="QPushButton" name="installAsiBtn">
           <property name="text">
-           <string>Detect ReShade</string>
+           <string>Install ASI Loader</string>
           </property>
          </widget>
         </item>
        </layout>
-      </item>
-      <item>
-       <widget class="QCheckBox" name="reshadeEnableCheck">
-        <property name="text">
-         <string>Enable ReShade 32-bit when applying Graphics API</string>
-        </property>
-       </widget>
-      </item>
-     </layout>
-    </widget>
-   </item>
-   <item>
-    <widget class="QGroupBox" name="zachfixGroup">
-     <property name="title">
-      <string>ZachFix (Recommended Base Fix)</string>
-     </property>
-     <layout class="QHBoxLayout" name="zachfixLayout">
-      <item>
-       <widget class="QLabel" name="zachfixStatusLabel">
-        <property name="text">
-         <string>Not installed</string>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <spacer name="zachfixSpacer">
-        <property name="orientation">
-         <enum>Qt::Orientation::Horizontal</enum>
-        </property>
-        <property name="sizeHint" stdset="0">
-         <size>
-          <width>40</width>
-          <height>20</height>
-         </size>
-        </property>
-       </spacer>
-      </item>
-      <item>
-       <widget class="QPushButton" name="installZachfixBtn">
-        <property name="text">
-         <string>Install &amp; Enable ZachFix</string>
-        </property>
-       </widget>
-      </item>
-     </layout>
-    </widget>
-   </item>
-   <item>
-    <widget class="QGroupBox" name="graphicsGroup">
-     <property name="title">
-      <string>Graphics API</string>
-     </property>
-     <layout class="QVBoxLayout" name="graphicsLayout">
-      <item>
-       <layout class="QHBoxLayout" name="apiRadiosLayout">
-        <item>
-         <widget class="QRadioButton" name="apiDx9Radio">
-          <property name="text">
-           <string>DirectX 9</string>
-          </property>
-          <property name="checked">
-           <bool>true</bool>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QRadioButton" name="apiVulkanRadio">
-          <property name="text">
-           <string>Vulkan (DXVK)</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <spacer name="apiRadiosSpacer">
-          <property name="orientation">
-           <enum>Qt::Orientation::Horizontal</enum>
-          </property>
-          <property name="sizeHint" stdset="0">
-           <size>
-            <width>40</width>
-            <height>20</height>
-           </size>
-          </property>
-         </spacer>
-        </item>
-        <item>
-         <widget class="QPushButton" name="applyGraphicsBtn">
-          <property name="text">
-           <string>Apply Graphics API</string>
-          </property>
-         </widget>
-        </item>
-       </layout>
-      </item>
-      <item>
-       <widget class="QCheckBox" name="hkcuVulkanCheck">
-        <property name="text">
-         <string>Register HKCU Vulkan Implicit Layer (for direct Steam launch with ReShade)</string>
-        </property>
-       </widget>
-      </item>
-     </layout>
-    </widget>
-   </item>
-   <item>
-    <layout class="QHBoxLayout" name="dialogFooterLayout">
-     <item>
-      <spacer name="footerSpacer">
-       <property name="orientation">
-        <enum>Qt::Orientation::Horizontal</enum>
-       </property>
-       <property name="sizeHint" stdset="0">
-        <size>
-         <width>40</width>
-         <height>20</height>
-        </size>
-       </property>
-      </spacer>
-     </item>
-     <item>
-      <widget class="QPushButton" name="closeBtn">
-       <property name="text">
-        <string>Close</string>
-       </property>
       </widget>
      </item>
+     <item>
+      <widget class="QGroupBox" name="patchGroup">
+       <property name="title">
+        <string>4GB Large-Address-Aware (LAA) Patcher</string>
+       </property>
+       <layout class="QHBoxLayout" name="patchLayout">
+        <item>
+         <widget class="QLabel" name="patchStatusLabel">
+          <property name="text">
+           <string>Not checked</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="patchSpacer">
+          <property name="orientation">
+           <enum>Qt::Orientation::Horizontal</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>40</width>
+            <height>20</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QPushButton" name="applyPatchBtn">
+          <property name="text">
+           <string>Apply 4GB Patch</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="revertPatchBtn">
+          <property name="text">
+           <string>Revert Patch</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </item>
+     <item>
+      <widget class="QGroupBox" name="reshadeGroup">
+       <property name="title">
+        <string>ReShade (32-bit in mods_source/)</string>
+       </property>
+       <layout class="QVBoxLayout" name="reshadeLayout">
+        <item>
+         <layout class="QHBoxLayout" name="reshadeRowLayout">
+          <item>
+           <widget class="QLabel" name="reshadeStatusLabel">
+            <property name="text">
+             <string>Not checked</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="reshadeSpacer">
+            <property name="orientation">
+             <enum>Qt::Orientation::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>40</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+          <item>
+           <widget class="QPushButton" name="openModsSourceBtn">
+            <property name="text">
+             <string>Open mods_source</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="detectReshadeBtn">
+            <property name="text">
+             <string>Install ReShade</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="reshadeEnableCheck">
+          <property name="text">
+           <string>Enable ReShade 32-bit when applying Graphics API</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </item>
+     <item>
+      <widget class="QGroupBox" name="graphicsGroup">
+       <property name="title">
+        <string>Graphics API</string>
+       </property>
+       <layout class="QVBoxLayout" name="graphicsLayout">
+        <item>
+         <layout class="QHBoxLayout" name="apiRadiosLayout">
+          <item>
+           <widget class="QRadioButton" name="apiDx9Radio">
+            <property name="text">
+             <string>DirectX 9</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QRadioButton" name="apiVulkanRadio">
+            <property name="text">
+             <string>Vulkan (DXVK)</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="apiRadiosSpacer">
+            <property name="orientation">
+             <enum>Qt::Orientation::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>40</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+          <item>
+           <widget class="QPushButton" name="applyGraphicsBtn">
+            <property name="text">
+             <string>Apply Graphics API</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item>
+         <widget class="QCheckBox" name="hkcuVulkanCheck">
+          <property name="text">
+           <string>Register HKCU Vulkan Implicit Layer (for direct Steam launch with ReShade)</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </item>
+     <item>
+      <layout class="QHBoxLayout" name="dialogFooterLayout">
+       <item>
+        <spacer name="footerSpacer">
+         <property name="orientation">
+          <enum>Qt::Orientation::Horizontal</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>40</width>
+           <height>20</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+       <item>
+        <widget class="QPushButton" name="closeBtn">
+         <property name="text">
+          <string>Close</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </item>
     </layout>
+   </item>
+   <item>
+    <spacer name="yorkArtSpacer">
+     <property name="orientation">
+      <enum>Qt::Orientation::Horizontal</enum>
+     </property>
+     <property name="sizeType">
+      <enum>QSizePolicy::Policy::Fixed</enum>
+     </property>
+     <property name="sizeHint" stdset="0">
+      <size>
+       <width>195</width>
+       <height>20</height>
+      </size>
+     </property>
+    </spacer>
    </item>
   </layout>
  </widget>

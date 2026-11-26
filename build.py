@@ -106,6 +106,8 @@ def build_command(repo_root: Path, args: argparse.Namespace) -> list[str]:
         f"{repo_root / 'themes'}{os.pathsep}themes",
         "--add-data",
         f"{repo_root / 'assets'}{os.pathsep}assets",
+        "--add-data",
+        f"{repo_root / 'media'}{os.pathsep}media",
         "--collect-submodules",
         "pyppmd",
         "--collect-data",

@@ -442,7 +442,6 @@ def test_e2e_f10_t1_01_all_four_ui_files_load_with_documented_objectnames(
             "navBrowseModsBtn",
             "openSetupBtn",
             "openSaveManagerBtn",
-            "reloadThemeBtn",
             "pageStack",
             "myModsPage",
             "browseModsPage",
@@ -470,8 +469,6 @@ def test_e2e_f10_t1_01_all_four_ui_files_load_with_documented_objectnames(
             "reshadeStatusLabel",
             "detectReshadeBtn",
             "reshadeEnableCheck",
-            "zachfixStatusLabel",
-            "installZachfixBtn",
             "apiDx9Radio",
             "apiVulkanRadio",
             "hkcuVulkanCheck",
@@ -555,7 +552,7 @@ def test_e2e_f10_t1_02_ui_override_precedence_over_ui(qapp, e2e_paths):
 
 @pytest.mark.tier1
 def test_e2e_f10_t1_03_default_qss_startup_application(qapp, e2e_paths):
-    """E2E-F10-T1-03: themes/default.qss is resolved and applied via MainWindow / reloadThemeBtn."""
+    """E2E-F10-T1-03: themes/default.qss is resolved and applied via MainWindow startup."""
     from dpmm.config import ManagerConfig
 
     theme_path = e2e_paths.resolve_theme_file("default.qss")
@@ -571,14 +568,6 @@ def test_e2e_f10_t1_03_default_qss_startup_application(qapp, e2e_paths):
         win.show()
         qapp.processEvents()
         applied = (qapp.styleSheet() or win.styleSheet()).strip()
-        if not applied:
-            # If initial QSS is applied by dpmm.main bootstrap rather than MainWindow.__init__,
-            # verify MainWindow's theme loader via reloadThemeBtn applies bundled default.qss.
-            reload_btn = _find_widget(win, "reloadThemeBtn")
-            assert reload_btn is not None
-            reload_btn.click()
-            qapp.processEvents()
-            applied = (qapp.styleSheet() or win.styleSheet()).strip()
         assert applied == qss_text.strip()
     finally:
         qapp.setStyleSheet("")
@@ -588,10 +577,10 @@ def test_e2e_f10_t1_03_default_qss_startup_application(qapp, e2e_paths):
 
 
 @pytest.mark.tier1
-def test_e2e_f10_t1_04_live_reload_theme_without_restart(qapp, qtbot, e2e_paths):
-    """E2E-F10-T1-04: Clicking reloadThemeBtn live-reloads updated QSS without restart."""
-    from PySide6.QtCore import Qt
+def test_e2e_f10_t1_04_live_reload_theme_helper(qapp, qtbot, e2e_paths):
+    """E2E-F10-T1-04: reload_theme() reloads updated QSS from themes/ override."""
     from dpmm.config import ManagerConfig
+    from dpmm.gui.ui_loader import reload_theme
 
     custom_qss = e2e_paths.themes_dir / "default.qss"
     custom_qss.write_text("QMainWindow { background-color: #112233; }\n", encoding="utf-8")
@@ -603,9 +592,7 @@ def test_e2e_f10_t1_04_live_reload_theme_without_restart(qapp, qtbot, e2e_paths)
     qapp.processEvents()
 
     custom_qss.write_text("QMainWindow { background-color: #123456; }\n", encoding="utf-8")
-    reload_btn = _find_widget(win, "reloadThemeBtn")
-    assert reload_btn is not None
-    qtbot.mouseClick(reload_btn, Qt.MouseButton.LeftButton)
+    reload_theme(qapp, e2e_paths)
     qapp.processEvents()
 
     applied = qapp.styleSheet() or win.styleSheet()
@@ -698,8 +685,8 @@ def test_e2e_f10_t2_03_missing_default_qss_graceful_degradation(
     qapp, qtbot, e2e_paths
 ):
     """E2E-F10-T2-03: Missing default.qss in both theme dirs degrades gracefully without crash."""
-    from PySide6.QtCore import Qt
     from dpmm.config import ManagerConfig
+    from dpmm.gui.ui_loader import reload_theme
 
     for candidate in (
         e2e_paths.themes_dir / "default.qss",
@@ -714,17 +701,16 @@ def test_e2e_f10_t2_03_missing_default_qss_graceful_degradation(
     win.show()
     qapp.processEvents()
 
-    reload_btn = _find_widget(win, "reloadThemeBtn")
-    qtbot.mouseClick(reload_btn, Qt.MouseButton.LeftButton)
-    qapp.processEvents()
+    assert reload_theme(qapp, e2e_paths) == ""
     assert win.isVisible()
 
 
 @pytest.mark.tier2
 def test_e2e_f10_t2_04_invalid_qss_syntax_on_live_reload(qapp, qtbot, e2e_paths):
-    """E2E-F10-T2-04: Malformed QSS syntax during live reload keeps app responsive."""
+    """E2E-F10-T2-04: Malformed QSS syntax keeps app responsive."""
     from PySide6.QtCore import Qt
     from dpmm.config import ManagerConfig
+    from dpmm.gui.ui_loader import reload_theme
 
     custom_qss = e2e_paths.themes_dir / "default.qss"
     custom_qss.write_text("QWidget { color: ;;; ???\n", encoding="utf-8")
@@ -735,8 +721,7 @@ def test_e2e_f10_t2_04_invalid_qss_syntax_on_live_reload(qapp, qtbot, e2e_paths)
     win.show()
     qapp.processEvents()
 
-    reload_btn = _find_widget(win, "reloadThemeBtn")
-    qtbot.mouseClick(reload_btn, Qt.MouseButton.LeftButton)
+    reload_theme(qapp, e2e_paths)
     qapp.processEvents()
 
     # App remains responsive to navigation after malformed QSS reload

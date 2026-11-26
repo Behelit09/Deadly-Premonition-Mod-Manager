@@ -28,6 +28,8 @@ from dpmm.core.graphics_stack import (
     extract_reshade,
     install_asi_loader,
     install_default_zachfix,
+    install_reshade_to_game,
+    is_reshade_installed,
     launch_game,
     set_hkcu_vulkan_implicit_layer,
 )
@@ -540,3 +542,35 @@ def test_release_asset_traversal_name_rejected_by_installers(
             install_default_zachfix(manager_config, app_paths, gh)
         with pytest.raises(SecurityError):
             apply_graphics_api(game_dir, app_paths, api="vulkan", reshade_enabled=False, gh=gh)
+
+
+def test_install_reshade_to_game_vulkan_and_dx9_offline(
+    tmp_path: Path, app_paths: AppPaths, game_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(graphics_stack, "winreg", None)
+    sfx_path = app_paths.mods_source_dir / "ReShade_Setup_6.8.0.exe"
+    sfx_path.write_bytes(
+        b"MZ"
+        + _make_zip_bytes(
+            {
+                "ReShade32.dll": b"RS_BIN",
+                "ReShade32.json": b'{"file_format_version":"1.0.0","layer":{"name":"VK_LAYER_reshade"}}',
+            }
+        )
+    )
+
+    assert not is_reshade_installed(game_dir, "vulkan", True)
+
+    status_vk = install_reshade_to_game(game_dir, app_paths, "vulkan", hkcu_layer=False)
+    assert status_vk.reshade_active is True
+    assert (game_dir / "ReShade32.dll").read_bytes() == b"RS_BIN"
+    assert (game_dir / "ReShade32.json").is_file()
+    assert status_vk.warnings  # Warns if DXVK d3d9.dll not installed yet
+    assert is_reshade_installed(game_dir, "vulkan", True)
+
+    status_dx9 = install_reshade_to_game(game_dir, app_paths, "dx9", hkcu_layer=False)
+    assert status_dx9.reshade_active is True
+    assert (game_dir / "d3d9.dll").read_bytes() == b"RS_BIN"
+    assert not (game_dir / "ReShade32.json").exists()
+    assert not (game_dir / "ReShade32.dll").exists()
+    assert is_reshade_installed(game_dir, "dx9", True)

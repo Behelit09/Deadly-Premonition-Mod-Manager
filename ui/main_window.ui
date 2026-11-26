@@ -10,6 +10,12 @@
     <height>660</height>
    </rect>
   </property>
+  <property name="minimumSize">
+   <size>
+    <width>880</width>
+    <height>580</height>
+   </size>
+  </property>
   <property name="windowTitle">
    <string>Deadly Premonition Mod Manager</string>
   </property>
@@ -105,13 +111,6 @@
         <widget class="QPushButton" name="openSaveManagerBtn">
          <property name="text">
           <string>Save Backup Manager</string>
-         </property>
-        </widget>
-       </item>
-       <item>
-        <widget class="QPushButton" name="reloadThemeBtn">
-         <property name="text">
-          <string>Reload Theme</string>
          </property>
         </widget>
        </item>

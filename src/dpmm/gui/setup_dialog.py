@@ -1,11 +1,14 @@
-"""Setup Dialog controller for game folder, ASI Loader, 4GB LAA patch, ReShade, ZachFix, and Graphics API."""
+"""Setup Dialog controller for game folder, ASI Loader, 4GB LAA patch, ReShade, and Graphics API."""
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Literal
 
 import httpx
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QLinearGradient, QPainter, QPaintEvent, QPixmap, QShowEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -21,19 +24,21 @@ from PySide6.QtWidgets import (
 from dpmm.config import ManagerConfig, load_config, save_config
 from dpmm.core import game_detect, github_client
 from dpmm.core.archive_importer import SecurityError
-from dpmm.core.deployer import deploy_mods
 from dpmm.core.graphics_stack import (
     apply_graphics_api,
     detect_reshade_source,
     install_asi_loader,
-    install_default_zachfix,
+    install_reshade_to_game,
+    is_reshade_installed,
 )
 from dpmm.core.pe_patcher import apply_4gb_patch, is_laa_patched, revert_4gb_patch
-from dpmm.gui.ui_loader import load_ui
+from dpmm.gui.ui_loader import center_on_screen, load_ui
 from dpmm.paths import AppPaths
 
 _ORIG_DETECT_GAME_DIR = game_detect.detect_game_dir
 detect_game_dir = _ORIG_DETECT_GAME_DIR
+
+_YORK_ART_NAME = "York_Character_Art-e1622018782835-327x1024.png"
 
 
 class SetupDialog(QDialog):
@@ -51,6 +56,10 @@ class SetupDialog(QDialog):
         self.paths.ensure_dirs()
         self.cfg = cfg if cfg is not None else load_config(self.paths.config_file)
         self._gh = gh
+        self._centered_once = False
+
+        york_path = self.paths.resolve_media_file(_YORK_ART_NAME)
+        self._york_pixmap = QPixmap(str(york_path)) if york_path.is_file() else QPixmap()
 
         load_ui("setup_dialog.ui", self.paths, base_widget=self)
 
@@ -63,10 +72,9 @@ class SetupDialog(QDialog):
         self.applyPatchBtn = self.findChild(QPushButton, "applyPatchBtn")
         self.revertPatchBtn = self.findChild(QPushButton, "revertPatchBtn")
         self.reshadeStatusLabel = self.findChild(QLabel, "reshadeStatusLabel")
+        self.openModsSourceBtn = self.findChild(QPushButton, "openModsSourceBtn")
         self.detectReshadeBtn = self.findChild(QPushButton, "detectReshadeBtn")
         self.reshadeEnableCheck = self.findChild(QCheckBox, "reshadeEnableCheck")
-        self.zachfixStatusLabel = self.findChild(QLabel, "zachfixStatusLabel")
-        self.installZachfixBtn = self.findChild(QPushButton, "installZachfixBtn")
         self.apiDx9Radio = self.findChild(QRadioButton, "apiDx9Radio")
         self.apiVulkanRadio = self.findChild(QRadioButton, "apiVulkanRadio")
         self.hkcuVulkanCheck = self.findChild(QCheckBox, "hkcuVulkanCheck")
@@ -76,6 +84,29 @@ class SetupDialog(QDialog):
         self._populate_from_config()
         self._connect_signals()
         self._refresh_statuses()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if not self._centered_once:
+            self._centered_once = True
+            center_on_screen(self)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        grad = QLinearGradient(0.0, 0.0, float(self.width()), 0.0)
+        grad.setColorAt(0.0, QColor("#130b0d"))
+        grad.setColorAt(1.0, QColor("#2b0d13"))
+        painter.fillRect(self.rect(), grad)
+
+        if not self._york_pixmap.isNull() and self.height() > 20:
+            target_h = max(1, int(self.height() * 0.94))
+            scaled = self._york_pixmap.scaledToHeight(target_h, Qt.TransformationMode.SmoothTransformation)
+            x = self.width() - scaled.width() - 10
+            y = self.height() - scaled.height()
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            painter.drawPixmap(x, y, scaled)
+        painter.end()
+        super().paintEvent(event)
 
     def _populate_from_config(self) -> None:
         if self.gameDirEdit is not None:
@@ -103,10 +134,14 @@ class SetupDialog(QDialog):
             self.applyPatchBtn.clicked.connect(self._on_apply_patch)
         if self.revertPatchBtn is not None:
             self.revertPatchBtn.clicked.connect(self._on_revert_patch)
+        if self.openModsSourceBtn is not None:
+            self.openModsSourceBtn.clicked.connect(self._on_open_mods_source)
         if self.detectReshadeBtn is not None:
             self.detectReshadeBtn.clicked.connect(self._on_detect_reshade)
-        if self.installZachfixBtn is not None:
-            self.installZachfixBtn.clicked.connect(self._on_install_zachfix)
+        if self.apiDx9Radio is not None:
+            self.apiDx9Radio.toggled.connect(lambda _=False: self._refresh_reshade_status())
+        if self.apiVulkanRadio is not None:
+            self.apiVulkanRadio.toggled.connect(lambda _=False: self._refresh_reshade_status())
         if self.applyGraphicsBtn is not None:
             self.applyGraphicsBtn.clicked.connect(self._on_apply_graphics)
         if self.closeBtn is not None:
@@ -141,6 +176,20 @@ class SetupDialog(QDialog):
         self.cfg.game_dir = text.strip()
         self._refresh_statuses()
 
+    def _refresh_reshade_status(self) -> None:
+        if self.reshadeStatusLabel is None:
+            return
+        gdir = self._current_game_dir()
+        api = self._selected_api()
+        src = detect_reshade_source(self.paths.mods_source_dir)
+        if gdir is not None and is_reshade_installed(gdir, api, self.cfg.reshade_enabled):
+            api_label = "Vulkan" if api == "vulkan" else "DX9"
+            self.reshadeStatusLabel.setText(f"Installed ({api_label})")
+        elif src is not None:
+            self.reshadeStatusLabel.setText(f"Ready to install: {src.path.name}")
+        else:
+            self.reshadeStatusLabel.setText("Not found in mods_source/")
+
     def _refresh_statuses(self) -> None:
         gdir = self._current_game_dir()
         if self.asiStatusLabel is not None:
@@ -164,16 +213,7 @@ class SetupDialog(QDialog):
                 except (OSError, ValueError):
                     self.patchStatusLabel.setText("DP.exe is not a valid PE32 binary")
 
-        self._on_detect_reshade()
-
-        if self.zachfixStatusLabel is not None:
-            zf_mod = next((m for m in self.cfg.mods if m.mod_id.casefold() == "zachfix"), None)
-            if zf_mod is not None and (self.paths.mods_dir / zf_mod.mod_id).is_dir():
-                state = "Enabled" if zf_mod.enabled else "Disabled"
-                ver = f" v{zf_mod.version}" if zf_mod.version else ""
-                self.zachfixStatusLabel.setText(f"Installed{ver} ({state})")
-            else:
-                self.zachfixStatusLabel.setText("Not installed")
+        self._refresh_reshade_status()
 
     def _on_browse_game_dir(self) -> None:
         start_dir = self.gameDirEdit.text().strip() if self.gameDirEdit is not None else ""
@@ -231,30 +271,58 @@ class SetupDialog(QDialog):
             QMessageBox.warning(self, "Revert Patch Error", str(exc))
         self._refresh_statuses()
 
+    def _on_open_mods_source(self) -> None:
+        self.paths.mods_source_dir.mkdir(parents=True, exist_ok=True)
+        if hasattr(os, "startfile"):
+            try:
+                os.startfile(self.paths.mods_source_dir)  # type: ignore[attr-defined]
+                return
+            except OSError:
+                pass
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.paths.mods_source_dir)))
+
     def _on_detect_reshade(self) -> None:
-        if self.reshadeStatusLabel is None:
-            return
         src = detect_reshade_source(self.paths.mods_source_dir)
         if src is None:
-            self.reshadeStatusLabel.setText("Not found in mods_source/")
-        else:
-            self.reshadeStatusLabel.setText(f"Found: {src.path.name}")
-
-    def _on_install_zachfix(self) -> None:
-        gdir = self._require_valid_game_dir()
-        if gdir is None:
+            if self.reshadeStatusLabel is not None:
+                self.reshadeStatusLabel.setText("Not found in mods_source/")
+            QMessageBox.information(
+                self,
+                "ReShade Not Found",
+                "Drop ReShade_Setup_*.exe or ReShade32.dll into:\n"
+                f"{self.paths.mods_source_dir}\n\nthen click Install ReShade again.",
+            )
             return
-        self.cfg.game_dir = str(gdir)
-        client, owns = self._get_gh_client()
+
+        if self.reshadeEnableCheck is not None:
+            self.reshadeEnableCheck.setChecked(True)
+        self.cfg.reshade_enabled = True
+
+        gdir = self._current_game_dir()
+        if gdir is None:
+            save_config(self.paths.config_file, self.cfg)
+            if self.reshadeStatusLabel is not None:
+                self.reshadeStatusLabel.setText(f"Found: {src.path.name} (select game folder to install)")
+            return
+
+        api = self._selected_api()
+        hkcu_layer = bool(self.hkcuVulkanCheck is not None and self.hkcuVulkanCheck.isChecked())
         try:
-            install_default_zachfix(self.cfg, self.paths, client)
-            deploy_mods(self.cfg, self.paths)
-        except (OSError, ValueError, RuntimeError, SecurityError, httpx.HTTPError, httpx.InvalidURL) as exc:
-            QMessageBox.warning(self, "ZachFix Install Error", str(exc))
-        finally:
-            if owns:
-                client.close()
-        self._refresh_statuses()
+            status = install_reshade_to_game(gdir, self.paths, api, hkcu_layer=hkcu_layer)
+        except (OSError, ValueError, RuntimeError, SecurityError) as exc:
+            QMessageBox.warning(self, "ReShade Install Error", str(exc))
+            self._refresh_reshade_status()
+            return
+
+        self.cfg.game_dir = str(gdir)
+        self.cfg.graphics_api = api
+        self.cfg.reshade_enabled = True
+        self.cfg.hkcu_vulkan_layer = hkcu_layer
+        save_config(self.paths.config_file, self.cfg)
+
+        self._refresh_reshade_status()
+        if status.warnings:
+            QMessageBox.information(self, "ReShade Installed", "\n".join(status.warnings))
 
     def _selected_api(self) -> Literal["dx9", "vulkan"]:
         if self.apiVulkanRadio is not None and self.apiVulkanRadio.isChecked():
@@ -296,6 +364,7 @@ class SetupDialog(QDialog):
         self.cfg.reshade_enabled = reshade_enabled
         self.cfg.hkcu_vulkan_layer = hkcu_layer
         save_config(self.paths.config_file, self.cfg)
+        self._refresh_reshade_status()
 
         if status.warnings:
             QMessageBox.information(self, "Graphics API Applied", "\n".join(status.warnings))

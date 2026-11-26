@@ -239,15 +239,13 @@ def test_e2e_t4_01_zero_to_playable_first_launch(
         browse_btn = dlg.findChild(QPushButton, "browseGameDirBtn")
         patch_btn = dlg.findChild(QPushButton, "applyPatchBtn")
         asi_btn = dlg.findChild(QPushButton, "installAsiBtn")
-        zf_btn = dlg.findChild(QPushButton, "installZachfixBtn")
         dx9_rad = dlg.findChild(QRadioButton, "apiDx9Radio")
         apply_gfx = dlg.findChild(QPushButton, "applyGraphicsBtn")
-        assert all([browse_btn, patch_btn, asi_btn, zf_btn, dx9_rad, apply_gfx])
+        assert all([browse_btn, patch_btn, asi_btn, dx9_rad, apply_gfx])
 
         browse_btn.click()
         patch_btn.click()
         asi_btn.click()
-        zf_btn.click()
         dx9_rad.setChecked(True)
         apply_gfx.click()
 
@@ -736,13 +734,14 @@ def test_e2e_t4_07_beginner_ui_override_and_live_qss_customization(
     assert "#202428" in qapp.styleSheet()
 
     qss_path.write_text("QMainWindow { background-color: #abcdef; }\n", encoding="utf-8")
-    reload_btn = win.findChild(QPushButton, "reloadThemeBtn")
+    from dpmm.gui.ui_loader import reload_theme
+
     nav_browse = win.findChild(QPushButton, "navBrowseModsBtn")
     nav_my = win.findChild(QPushButton, "navMyModsBtn")
     stack = win.findChild(QStackedWidget, "pageStack")
-    assert reload_btn and nav_browse and nav_my and stack
+    assert nav_browse and nav_my and stack
 
-    reload_btn.click()
+    reload_theme(qapp, paths)
     assert "#abcdef" in qapp.styleSheet()
 
     nav_browse.click()
@@ -769,7 +768,7 @@ def test_e2e_t4_08_packaging_docs_parity_git_and_r5_audit(tmp_path: Path) -> Non
     expected_object_names = {
         "main_window.ui": {
             "mainWindow", "sidebarWidget", "navMyModsBtn", "navBrowseModsBtn", "openSetupBtn",
-            "openSaveManagerBtn", "reloadThemeBtn", "pageStack", "myModsPage", "browseModsPage",
+            "openSaveManagerBtn", "pageStack", "myModsPage", "browseModsPage",
             "modsListWidget", "importModBtn", "moveUpBtn", "moveDownBtn", "restoreVanillaBtn",
             "launchGameBtn", "conflictBannerLabel", "catalogListWidget", "refreshCatalogBtn",
             "statusLabel",
@@ -777,8 +776,8 @@ def test_e2e_t4_08_packaging_docs_parity_git_and_r5_audit(tmp_path: Path) -> Non
         "setup_dialog.ui": {
             "setupDialog", "gameDirEdit", "browseGameDirBtn", "autoDetectBtn", "asiStatusLabel",
             "installAsiBtn", "patchStatusLabel", "applyPatchBtn", "revertPatchBtn",
-            "reshadeStatusLabel", "detectReshadeBtn", "reshadeEnableCheck", "zachfixStatusLabel",
-            "installZachfixBtn", "apiDx9Radio", "apiVulkanRadio", "hkcuVulkanCheck",
+            "reshadeStatusLabel", "detectReshadeBtn", "reshadeEnableCheck",
+            "apiDx9Radio", "apiVulkanRadio", "hkcuVulkanCheck",
             "applyGraphicsBtn", "closeBtn",
         },
         "ini_settings_dialog.ui": {

@@ -6,6 +6,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -28,7 +29,7 @@ from dpmm.core.ini_parser import (
     lookup_schema_field,
     save_ini,
 )
-from dpmm.gui.ui_loader import load_ui
+from dpmm.gui.ui_loader import center_on_screen, load_ui
 from dpmm.paths import AppPaths
 
 
@@ -46,6 +47,7 @@ class IniSettingsDialog(QDialog):
         self.mod_entry = mod_entry
         self.paths = paths
         self.cfg = cfg if cfg is not None else load_config(self.paths.config_file)
+        self._centered_once = False
 
         load_ui("ini_settings_dialog.ui", self.paths, base_widget=self)
 
@@ -62,6 +64,12 @@ class IniSettingsDialog(QDialog):
 
         self._connect_signals()
         self._populate_ini_selector()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if not self._centered_once:
+            self._centered_once = True
+            center_on_screen(self)
 
     def _connect_signals(self) -> None:
         if self.iniSelectorCombo is not None:

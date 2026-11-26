@@ -7,8 +7,8 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
 import httpx
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QShowEvent
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPixmap, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -33,14 +33,15 @@ from dpmm.core.graphics_stack import install_default_zachfix, launch_game, safe_
 from dpmm.gui.ini_dialog import IniSettingsDialog
 from dpmm.gui.save_dialog import SaveManagerDialog
 from dpmm.gui.setup_dialog import SetupDialog
-from dpmm.gui.ui_loader import load_theme, load_ui, reload_theme
+from dpmm.gui.ui_loader import center_on_screen, load_theme, load_ui, make_frosted_pixmap
 from dpmm.paths import AppPaths
 
 _MOD_ID_CLEAN_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_BG_IMAGE_NAME = "DP2.jpg"
 
 
 class MainWindow(QMainWindow):
-    """Primary window hosting My Mods, Browse Mods, Setup, Save Backup Manager, and theme controls."""
+    """Primary window hosting My Mods, Browse Mods, Setup, and Save Backup Manager."""
 
     def __init__(
         self,
@@ -57,6 +58,11 @@ class MainWindow(QMainWindow):
         self._first_show_handled = False
         self._catalog_loaded = False
 
+        bg_path = self.paths.resolve_media_file(_BG_IMAGE_NAME)
+        self._bg_source = QPixmap(str(bg_path)) if bg_path.is_file() else QPixmap()
+        self._bg_cached_size = QSize()
+        self._bg_frosted = QPixmap()
+
         load_ui("main_window.ui", self.paths, base_widget=self)
         if QApplication.instance() is not None:
             load_theme(QApplication.instance(), self.paths)
@@ -66,7 +72,6 @@ class MainWindow(QMainWindow):
         self.navBrowseModsBtn = self.findChild(QPushButton, "navBrowseModsBtn")
         self.openSetupBtn = self.findChild(QPushButton, "openSetupBtn")
         self.openSaveManagerBtn = self.findChild(QPushButton, "openSaveManagerBtn")
-        self.reloadThemeBtn = self.findChild(QPushButton, "reloadThemeBtn")
 
         self.pageStack = self.findChild(QStackedWidget, "pageStack")
         self.myModsPage = self.findChild(QWidget, "myModsPage")
@@ -90,12 +95,65 @@ class MainWindow(QMainWindow):
         self._connect_signals()
         self._refresh_mods_list()
 
+    def paintEvent(self, event: QPaintEvent) -> None:
+        if not self._bg_source.isNull() and self.width() > 0 and self.height() > 0:
+            if self._bg_cached_size != self.size() or self._bg_frosted.isNull():
+                self._bg_cached_size = self.size()
+                self._bg_frosted = make_frosted_pixmap(self._bg_source, self.size())
+            painter = QPainter(self)
+            if not self._bg_frosted.isNull():
+                painter.drawPixmap(0, 0, self._bg_frosted)
+            painter.fillRect(self.rect(), QColor(18, 10, 12, 110))
+            painter.end()
+        super().paintEvent(event)
+
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
         if not self._first_show_handled:
             self._first_show_handled = True
+            center_on_screen(self)
             if not self.cfg.first_run_completed:
-                QTimer.singleShot(0, self.open_setup_dialog)
+                QTimer.singleShot(0, self._run_first_launch_flow)
+
+    def _run_first_launch_flow(self) -> None:
+        if not self.cfg.game_dir.strip():
+            detected = game_detect.detect_game_dir()
+            if detected is not None:
+                self.cfg.game_dir = str(detected)
+                save_config(self.paths.config_file, self.cfg)
+        self.auto_install_default_zachfix()
+        self.open_setup_dialog()
+
+    def _ensure_zachfix_dirs(self) -> None:
+        if not game_detect.validate_game_dir(self.cfg.game_dir):
+            return
+        gdir = Path(self.cfg.game_dir)
+        for sub_rel in (Path("ZachFix") / "textures" / "override", Path("ZachFix") / "glyphs"):
+            (gdir / sub_rel).mkdir(parents=True, exist_ok=True)
+
+    def auto_install_default_zachfix(self) -> bool:
+        """Ensure ZachFix is installed and enabled by default on first launch."""
+        existing = next((m for m in self.cfg.mods if m.mod_id.casefold() == "zachfix"), None)
+        if existing is not None and (self.paths.mods_dir / existing.mod_id).is_dir():
+            self._ensure_zachfix_dirs()
+            return False
+
+        self._set_status("Installing ZachFix...")
+        client, owns = self._get_gh_client()
+        try:
+            mod_entry = install_default_zachfix(self.cfg, self.paths, client)
+            if game_detect.validate_game_dir(self.cfg.game_dir):
+                deploy_mods(self.cfg, self.paths)
+                self._ensure_zachfix_dirs()
+            self._refresh_mods_list(select_mod_id=mod_entry.mod_id)
+            self._set_status("ZachFix installed and enabled.")
+            return True
+        except (OSError, ValueError, RuntimeError, SecurityError, httpx.HTTPError, httpx.InvalidURL):
+            self._set_status("ZachFix auto-install unavailable offline; install anytime from Browse Mods.")
+            return False
+        finally:
+            if owns:
+                client.close()
 
     def _connect_signals(self) -> None:
         if self.navMyModsBtn is not None:
@@ -106,8 +164,6 @@ class MainWindow(QMainWindow):
             self.openSetupBtn.clicked.connect(self.open_setup_dialog)
         if self.openSaveManagerBtn is not None:
             self.openSaveManagerBtn.clicked.connect(self.open_save_manager)
-        if self.reloadThemeBtn is not None:
-            self.reloadThemeBtn.clicked.connect(self._on_reload_theme)
 
         if self.importModBtn is not None:
             self.importModBtn.clicked.connect(self._on_import_mod)
@@ -147,25 +203,23 @@ class MainWindow(QMainWindow):
         dlg.exec()
         self.cfg.first_run_completed = True
         save_config(self.paths.config_file, self.cfg)
-        if (
-            self.cfg.game_dir != prev_dir
-            and game_detect.validate_game_dir(self.cfg.game_dir)
-            and any(m.enabled for m in self.cfg.mods)
-        ):
-            try:
-                deploy_mods(self.cfg, self.paths)
-            except (OSError, ValueError) as exc:
-                QMessageBox.warning(self, "Deploy Failed", str(exc))
+        if game_detect.validate_game_dir(self.cfg.game_dir):
+            if any(m.enabled for m in self.cfg.mods) and (
+                self.cfg.game_dir != prev_dir
+                or any(m.mod_id.casefold() == "zachfix" and m.enabled for m in self.cfg.mods)
+            ):
+                try:
+                    deploy_mods(self.cfg, self.paths)
+                except (OSError, ValueError) as exc:
+                    QMessageBox.warning(self, "Deploy Failed", str(exc))
+            if any(m.mod_id.casefold() == "zachfix" and m.enabled for m in self.cfg.mods):
+                self._ensure_zachfix_dirs()
         self._refresh_mods_list()
 
     def open_save_manager(self) -> None:
         gdir = Path(self.cfg.game_dir) if self.cfg.game_dir.strip() else None
         dlg = SaveManagerDialog(self.paths, self.cfg, game_dir=gdir, parent=self)
         dlg.exec()
-
-    def _on_reload_theme(self) -> None:
-        reload_theme(QApplication.instance(), self.paths)
-        self._set_status("Theme reloaded.")
 
     def _mod_has_ini(self, mod: ModEntry) -> bool:
         staging = self.paths.mods_dir / mod.mod_id
@@ -204,8 +258,9 @@ class MainWindow(QMainWindow):
             item.setData(Qt.ItemDataRole.UserRole, mod.mod_id)
 
             row_widget = QWidget(self.modsListWidget)
+            row_widget.setStyleSheet("background: transparent;")
             layout = QHBoxLayout(row_widget)
-            layout.setContentsMargins(6, 4, 6, 4)
+            layout.setContentsMargins(8, 6, 8, 6)
 
             checkbox = QCheckBox(row_widget)
             checkbox.setObjectName(f"modEnableCheck_{mod.mod_id}")
@@ -222,6 +277,7 @@ class MainWindow(QMainWindow):
 
             settings_btn = QPushButton("Settings", row_widget)
             settings_btn.setObjectName(f"modSettingsBtn_{mod.mod_id}")
+            settings_btn.setMinimumHeight(30)
             has_ini = self._mod_has_ini(mod)
             settings_btn.setEnabled(has_ini)
             settings_btn.clicked.connect(lambda _=False, m=mod: self._open_ini_settings(m))
@@ -230,7 +286,10 @@ class MainWindow(QMainWindow):
             layout.addWidget(label, 1)
             layout.addWidget(settings_btn)
 
-            item.setSizeHint(row_widget.sizeHint())
+            row_widget.ensurePolished()
+            layout.activate()
+            hint = row_widget.sizeHint()
+            item.setSizeHint(QSize(hint.width(), max(hint.height() + 10, 48)))
             self.modsListWidget.setItemWidget(item, row_widget)
             if mod.mod_id == select_mod_id:
                 selected_row = idx
@@ -417,8 +476,9 @@ class MainWindow(QMainWindow):
             item.setData(Qt.ItemDataRole.UserRole, entry.id)
 
             row_widget = QWidget(self.catalogListWidget)
+            row_widget.setStyleSheet("background: transparent;")
             layout = QHBoxLayout(row_widget)
-            layout.setContentsMargins(6, 4, 6, 4)
+            layout.setContentsMargins(8, 6, 8, 6)
 
             ver = f" v{entry.version}" if entry.version else ""
             desc = f" — {entry.description}" if entry.description else ""
@@ -427,6 +487,7 @@ class MainWindow(QMainWindow):
 
             install_btn = QPushButton("Install", row_widget)
             install_btn.setObjectName(f"installCatalogBtn_{entry.id}")
+            install_btn.setMinimumHeight(30)
             install_btn.clicked.connect(
                 lambda _=False, e=entry: self._install_catalog_entry(e)
             )
@@ -434,7 +495,10 @@ class MainWindow(QMainWindow):
             layout.addWidget(info_label, 1)
             layout.addWidget(install_btn)
 
-            item.setSizeHint(row_widget.sizeHint())
+            row_widget.ensurePolished()
+            layout.activate()
+            hint = row_widget.sizeHint()
+            item.setSizeHint(QSize(hint.width(), max(hint.height() + 10, 48)))
             self.catalogListWidget.setItemWidget(item, row_widget)
 
     def _install_catalog_entry(self, entry: CatalogEntry) -> None:

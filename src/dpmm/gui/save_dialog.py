@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QDialog,
     QHeaderView,
@@ -24,7 +25,7 @@ from dpmm.core.save_manager import (
     list_backups,
     restore_backup,
 )
-from dpmm.gui.ui_loader import load_ui
+from dpmm.gui.ui_loader import center_on_screen, load_ui
 from dpmm.paths import AppPaths
 
 
@@ -42,6 +43,7 @@ class SaveManagerDialog(QDialog):
         self.paths = paths
         self.paths.ensure_dirs()
         self.cfg = cfg if cfg is not None else load_config(self.paths.config_file)
+        self._centered_once = False
         if game_dir is not None:
             self._game_dir = Path(game_dir)
         elif self.cfg.game_dir.strip():
@@ -62,6 +64,12 @@ class SaveManagerDialog(QDialog):
         self._setup_table()
         self._connect_signals()
         self._refresh()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if not self._centered_once:
+            self._centered_once = True
+            center_on_screen(self)
 
     def _setup_table(self) -> None:
         if self.backupsTable is None:
