@@ -23,7 +23,7 @@ QWidget#browseModsPage {
 }
 
 QWidget#sidebarWidget {
-    background-color: rgba(18, 10, 13, 195);
+    background-color: rgba(18, 10, 13, 170);
     border-right: 1px solid rgba(180, 56, 64, 115);
 }
 
@@ -113,7 +113,7 @@ QLabel#saveStatusLabel {
 QListWidget,
 QTableWidget,
 QScrollArea {
-    background-color: rgba(20, 12, 15, 178);
+    background-color: rgba(20, 12, 15, 155);
     color: #f3eae4;
     border: 1px solid rgba(215, 178, 148, 60);
     border-radius: 7px;

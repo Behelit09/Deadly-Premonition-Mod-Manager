@@ -7,8 +7,8 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlparse
 
 import httpx
-from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QColor, QPainter, QPaintEvent, QPixmap, QShowEvent
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QCloseEvent, QColor, QPainter, QPainterPath, QPaintEvent, QPixmap, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -34,11 +34,27 @@ from dpmm.gui.ini_dialog import IniSettingsDialog
 from dpmm.gui.save_dialog import SaveManagerDialog
 from dpmm.gui.save_watcher import SaveBackupWatcher
 from dpmm.gui.setup_dialog import SetupDialog
-from dpmm.gui.ui_loader import apply_app_icon, center_on_screen, load_theme, load_ui, make_frosted_pixmap
+from dpmm.gui.ui_loader import (
+    apply_app_icon,
+    center_on_screen,
+    load_theme,
+    load_ui,
+    make_cover_pixmap,
+    make_frosted_pixmap,
+)
 from dpmm.paths import AppPaths
 
 _MOD_ID_CLEAN_RE = re.compile(r"[^A-Za-z0-9._-]+")
-_BG_IMAGE_NAME = "DP2.jpg"
+_BG_CANDIDATES = ("DP2.webp", "DP2.jpg", "DP2.png")
+
+
+def _resolve_background_path(paths: AppPaths) -> Path | None:
+    for base in (paths.media_dir, paths.resource_root / "media"):
+        for name in _BG_CANDIDATES:
+            cand = base / name
+            if cand.is_file():
+                return cand
+    return None
 
 
 class MainWindow(QMainWindow):
@@ -59,9 +75,10 @@ class MainWindow(QMainWindow):
         self._first_show_handled = False
         self._catalog_loaded = False
 
-        bg_path = self.paths.resolve_media_file(_BG_IMAGE_NAME)
-        self._bg_source = QPixmap(str(bg_path)) if bg_path.is_file() else QPixmap()
-        self._bg_cached_size = QSize()
+        bg_path = _resolve_background_path(self.paths)
+        self._bg_source = QPixmap(str(bg_path)) if bg_path is not None else QPixmap()
+        self._bg_cached_key: tuple[int, int, float] | None = None
+        self._bg_sharp = QPixmap()
         self._bg_frosted = QPixmap()
 
         load_ui("main_window.ui", self.paths, base_widget=self)
@@ -118,13 +135,41 @@ class MainWindow(QMainWindow):
 
     def paintEvent(self, event: QPaintEvent) -> None:
         if not self._bg_source.isNull() and self.width() > 0 and self.height() > 0:
-            if self._bg_cached_size != self.size() or self._bg_frosted.isNull():
-                self._bg_cached_size = self.size()
-                self._bg_frosted = make_frosted_pixmap(self._bg_source, self.size())
+            dpr = max(1.0, round(float(self.devicePixelRatioF()), 2))
+            cache_key = (self.width(), self.height(), dpr)
+            if self._bg_cached_key != cache_key or self._bg_sharp.isNull() or self._bg_frosted.isNull():
+                self._bg_cached_key = cache_key
+                self._bg_sharp = make_cover_pixmap(self._bg_source, self.size(), dpr=dpr)
+                self._bg_frosted = make_frosted_pixmap(self._bg_source, self.size(), dpr=dpr)
+
             painter = QPainter(self)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            if not self._bg_sharp.isNull():
+                painter.drawPixmap(0, 0, self._bg_sharp)
+            painter.fillRect(self.rect(), QColor(16, 9, 11, 75))
+
             if not self._bg_frosted.isNull():
-                painter.drawPixmap(0, 0, self._bg_frosted)
-            painter.fillRect(self.rect(), QColor(18, 10, 12, 110))
+                glass_widgets: list[tuple[QWidget | None, float]] = [
+                    (self.sidebarWidget, 0.0),
+                    (self.modsListWidget, 7.0),
+                    (self.catalogListWidget, 7.0),
+                ]
+                for widget, radius in glass_widgets:
+                    if widget is None or not widget.isVisible():
+                        continue
+                    top_left = widget.mapTo(self, QPoint(0, 0))
+                    rect = QRectF(float(top_left.x()), float(top_left.y()), float(widget.width()), float(widget.height()))
+                    if rect.width() <= 0 or rect.height() <= 0:
+                        continue
+                    painter.save()
+                    if radius > 0.0:
+                        clip_path = QPainterPath()
+                        clip_path.addRoundedRect(rect, radius, radius)
+                        painter.setClipPath(clip_path)
+                    else:
+                        painter.setClipRect(rect)
+                    painter.drawPixmap(0, 0, self._bg_frosted)
+                    painter.restore()
             painter.end()
         super().paintEvent(event)
 

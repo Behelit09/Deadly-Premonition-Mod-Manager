@@ -674,8 +674,8 @@ def test_beta02_removed_buttons_first_launch_zachfix_reshade_centering_and_row_h
     gdir.mkdir()
     (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
 
-    # Media resolution works for DP2.jpg and York art
-    assert paths.resolve_media_file("DP2.jpg").is_file()
+    # Media resolution works for DP2.webp and York art
+    assert paths.resolve_media_file("DP2.webp").is_file()
     assert paths.resolve_media_file("York_Character_Art-e1622018782835-327x1024.png").is_file()
 
     # Drop a ReShade_Setup_6.8.0.exe SFX ZIP into mods_source/
@@ -722,6 +722,12 @@ def test_beta02_removed_buttons_first_launch_zachfix_reshade_centering_and_row_h
 
     win.show()
     qtbot.waitUntil(lambda: (gdir / "ZachFix.ini").is_file(), timeout=3000)
+    QApplication.processEvents()
+    assert not win._bg_source.isNull()
+    assert win._bg_source.width() == 1920 and win._bg_source.height() == 1080
+    assert not win._bg_sharp.isNull()
+    assert not win._bg_frosted.isNull()
+    assert win._bg_sharp.size() == win._bg_frosted.size()
 
     assert (gdir / "scripts" / "ZachFix.asi").is_file()
     assert (gdir / "ZachFix" / "textures" / "override").is_dir()

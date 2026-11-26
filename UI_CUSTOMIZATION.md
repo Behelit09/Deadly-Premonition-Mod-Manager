@@ -81,7 +81,7 @@ QListWidget#catalogListWidget QPushButton {
 3. Save `themes/default.qss`.
 4. Restart **Deadly Premonition Mod Manager** to preview your updated theme and `.ui` changes.
 
-> **Custom Background Artwork:** You can replace `media/DP2.jpg` (Main Window frosted background) or `media/York_Character_Art-e1622018782835-327x1024.png` (Setup Dialog right-side artwork) in the `media/` folder beside the application.
+> **Custom Background Artwork:** You can replace `media/DP2.webp` (or add `media/DP2.jpg` / `media/DP2.png` for the Main Window background) or `media/York_Character_Art-e1622018782835-327x1024.png` (Setup Dialog right-side artwork) in the `media/` folder beside the application.
 
 ---
 

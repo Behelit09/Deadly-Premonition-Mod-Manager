@@ -6,10 +6,16 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 from pathlib import Path
 
-from PySide6.QtCore import QFile, QIODevice, QObject, QRect, QSize, Qt
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtCore import QFile, QIODevice, QObject, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QIcon, QImage, QPainter, QPixmap
 from PySide6.QtUiTools import QUiLoader
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QGraphicsBlurEffect,
+    QGraphicsPixmapItem,
+    QGraphicsScene,
+    QWidget,
+)
 
 from dpmm.paths import AppPaths
 
@@ -229,32 +235,66 @@ def center_on_screen(widget: QWidget) -> None:
     widget.move(x, y)
 
 
-def make_frosted_pixmap(src: QPixmap, target_size: QSize, blur_factor: int = 7) -> QPixmap:
-    """Scale and softly blur *src* to cover *target_size* for a frosted-glass backdrop."""
+def make_cover_pixmap(src: QPixmap, target_size: QSize, dpr: float = 1.0) -> QPixmap:
+    """Scale and center-crop *src* at physical HiDPI resolution to cover *target_size*."""
     if src.isNull() or target_size.width() <= 0 or target_size.height() <= 0:
         return QPixmap()
 
+    scale_factor = max(1.0, float(dpr))
+    phys_w = max(1, round(target_size.width() * scale_factor))
+    phys_h = max(1, round(target_size.height() * scale_factor))
+    phys_size = QSize(phys_w, phys_h)
+
     scaled = src.scaled(
-        target_size,
+        phys_size,
         Qt.AspectRatioMode.KeepAspectRatioByExpanding,
         Qt.TransformationMode.SmoothTransformation,
     )
-    crop_x = max(0, (scaled.width() - target_size.width()) // 2)
-    crop_y = max(0, (scaled.height() - target_size.height()) // 2)
-    cropped = scaled.copy(QRect(crop_x, crop_y, target_size.width(), target_size.height()))
+    crop_x = max(0, (scaled.width() - phys_w) // 2)
+    crop_y = max(0, (scaled.height() - phys_h) // 2)
+    cropped = scaled.copy(QRect(crop_x, crop_y, phys_w, phys_h))
+    cropped.setDevicePixelRatio(scale_factor)
+    return cropped
 
-    factor = max(1, blur_factor)
-    down_size = QSize(max(1, target_size.width() // factor), max(1, target_size.height() // factor))
-    soft = cropped.scaled(
-        down_size,
-        Qt.AspectRatioMode.IgnoreAspectRatio,
-        Qt.TransformationMode.SmoothTransformation,
-    )
-    return soft.scaled(
-        target_size,
-        Qt.AspectRatioMode.IgnoreAspectRatio,
-        Qt.TransformationMode.SmoothTransformation,
-    )
+
+def make_frosted_pixmap(
+    src: QPixmap,
+    target_size: QSize,
+    blur_factor: int = 7,
+    *,
+    blur_radius: float = 10.0,
+    dpr: float = 1.0,
+) -> QPixmap:
+    """Render full-resolution HiDPI Gaussian frosted glass from *src* covering *target_size*."""
+    cover = make_cover_pixmap(src, target_size, dpr=dpr)
+    if cover.isNull() or QApplication.instance() is None:
+        return cover
+
+    scale_factor = max(1.0, float(dpr))
+    phys_w = cover.width()
+    phys_h = cover.height()
+
+    src_item_pix = cover.copy()
+    src_item_pix.setDevicePixelRatio(1.0)
+
+    scene = QGraphicsScene()
+    item = QGraphicsPixmapItem(src_item_pix)
+    blur = QGraphicsBlurEffect()
+    blur.setBlurRadius(max(1.0, float(blur_radius) * scale_factor))
+    blur.setBlurHints(QGraphicsBlurEffect.BlurHint.QualityHint)
+    item.setGraphicsEffect(blur)
+    scene.addItem(item)
+    scene.setSceneRect(0.0, 0.0, float(phys_w), float(phys_h))
+
+    out_img = QImage(phys_w, phys_h, QImage.Format.Format_ARGB32_Premultiplied)
+    out_img.fill(Qt.GlobalColor.black)
+    painter = QPainter(out_img)
+    scene.render(painter, QRectF(0.0, 0.0, float(phys_w), float(phys_h)), scene.sceneRect())
+    painter.end()
+
+    frosted = QPixmap.fromImage(out_img)
+    frosted.setDevicePixelRatio(scale_factor)
+    return frosted
 
 
 def apply_app_icon(
