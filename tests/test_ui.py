@@ -811,4 +811,32 @@ def test_beta03_live_save_watcher_auto_backup_and_fk_icon(
     watcher.stop()
 
 
+def test_beta04_theme_checkbox_radio_and_multires_fk_ico(qtbot, tmp_path: Path) -> None:
+    import struct
+    from PySide6.QtGui import QIcon
+
+    paths = _make_isolated_paths(tmp_path)
+    for icon_name in ("check_unchecked.png", "check_checked.png", "radio_unchecked.png", "radio_checked.png"):
+        assert (paths.resource_root / "themes" / icon_name).is_file()
+
+    app = QApplication.instance()
+    assert app is not None
+    qss = load_theme(app, paths)
+    assert "__THEME_DIR__" not in qss
+    assert "QCheckBox::indicator:checked" in qss
+    assert "QRadioButton::indicator:checked" in qss
+    assert "check_checked.png" in qss
+    assert "radio_checked.png" in qss
+
+    ico_path = paths.resolve_media_file("FK.ico")
+    assert ico_path.is_file()
+    raw = ico_path.read_bytes()
+    _, typ, count = struct.unpack_from("<HHH", raw, 0)
+    assert typ == 1 and count >= 6
+    widths = {((raw[6 + i * 16]) or 256) for i in range(count)}
+    assert {16, 32, 48, 128, 256}.issubset(widths)
+    assert not QIcon(str(ico_path)).isNull()
+
+
+
 

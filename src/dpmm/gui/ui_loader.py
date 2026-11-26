@@ -194,6 +194,13 @@ def load_theme(
         return ""
 
     target_app = app or QApplication.instance()
+    if "__THEME_DIR__" in qss:
+        theme_dir = theme_path.parent
+        if not (theme_dir / "check_checked.png").is_file():
+            bundled_theme_dir = paths.resource_root / "themes"
+            if (bundled_theme_dir / "check_checked.png").is_file():
+                theme_dir = bundled_theme_dir
+        qss = qss.replace("__THEME_DIR__", theme_dir.as_posix())
     if isinstance(target_app, QApplication):
         target_app.setStyleSheet(qss)
     return qss

@@ -155,8 +155,32 @@ QComboBox:focus {
 QCheckBox,
 QRadioButton {
     color: #f3eae4;
-    spacing: 6px;
+    spacing: 8px;
     background: transparent;
+}
+
+QCheckBox::indicator,
+QRadioButton::indicator {
+    width: 18px;
+    height: 18px;
+    border: none;
+    background: transparent;
+}
+
+QCheckBox::indicator:unchecked {
+    image: url("__THEME_DIR__/check_unchecked.png");
+}
+
+QCheckBox::indicator:checked {
+    image: url("__THEME_DIR__/check_checked.png");
+}
+
+QRadioButton::indicator:unchecked {
+    image: url("__THEME_DIR__/radio_unchecked.png");
+}
+
+QRadioButton::indicator:checked {
+    image: url("__THEME_DIR__/radio_checked.png");
 }
 
 QGroupBox {

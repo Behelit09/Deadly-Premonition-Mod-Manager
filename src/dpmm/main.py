@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import sys
 from pathlib import Path
 
@@ -36,6 +37,14 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(paths.config_file)
     if args.no_first_run:
         cfg.first_run_completed = True
+
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "DeadlyPremonitionModManager.App"
+            )
+        except (AttributeError, OSError):
+            pass
 
     app = QApplication.instance()
     owns_app = app is None
