@@ -117,6 +117,10 @@ def build_command(repo_root: Path, args: argparse.Namespace) -> list[str]:
     for mod in HIDDEN_IMPORTS:
         cmd.extend(["--hidden-import", mod])
 
+    icon_path = repo_root / "media" / "FK.ico"
+    if icon_path.is_file():
+        cmd.extend(["--icon", str(icon_path)])
+
     cmd.append(str(repo_root / "src" / "dpmm" / "__main__.py"))
     return cmd
 

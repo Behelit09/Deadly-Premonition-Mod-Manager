@@ -25,6 +25,16 @@
     </widget>
    </item>
    <item>
+    <widget class="QCheckBox" name="autoBackupCheck">
+     <property name="text">
+      <string>Auto-backup dp.sav on every in-game save (while Mod Manager is open)</string>
+     </property>
+     <property name="checked">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
     <layout class="QHBoxLayout" name="createBackupLayout">
      <item>
       <widget class="QLineEdit" name="backupLabelEdit">

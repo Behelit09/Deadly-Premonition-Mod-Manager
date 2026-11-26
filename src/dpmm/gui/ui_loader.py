@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from PySide6.QtCore import QFile, QIODevice, QObject, QRect, QSize, Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -248,3 +248,18 @@ def make_frosted_pixmap(src: QPixmap, target_size: QSize, blur_factor: int = 7) 
         Qt.AspectRatioMode.IgnoreAspectRatio,
         Qt.TransformationMode.SmoothTransformation,
     )
+
+
+def apply_app_icon(
+    app: QApplication | None,
+    paths: AppPaths,
+    name: str = "FK.ico",
+) -> QIcon:
+    """Load *name* from media/ and apply it as the QApplication window icon."""
+    icon_path = paths.resolve_media_file(name)
+    if not icon_path.is_file():
+        return QIcon()
+    icon = QIcon(str(icon_path))
+    if not icon.isNull() and isinstance(app, QApplication):
+        app.setWindowIcon(icon)
+    return icon

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from dpmm.config import load_config
 from dpmm.gui.main_window import MainWindow
-from dpmm.gui.ui_loader import load_theme
+from dpmm.gui.ui_loader import apply_app_icon, load_theme
 from dpmm.paths import AppPaths
 
 
@@ -43,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
         app = QApplication(sys.argv if argv is None else ["dpmm", *argv])
 
     assert isinstance(app, QApplication)
+    apply_app_icon(app, paths)
     load_theme(app, paths)
     window = MainWindow(paths, cfg=cfg)
     window.show()

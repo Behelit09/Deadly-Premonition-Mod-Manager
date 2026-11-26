@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QHeaderView,
     QLabel,
@@ -18,13 +19,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from dpmm.config import ManagerConfig, load_config
+from dpmm.config import ManagerConfig, load_config, save_config
 from dpmm.core.save_manager import (
     create_backup,
     delete_backup,
     list_backups,
     restore_backup,
 )
+from dpmm.gui.save_watcher import SaveBackupWatcher
 from dpmm.gui.ui_loader import center_on_screen, load_ui
 from dpmm.paths import AppPaths
 
@@ -37,12 +39,14 @@ class SaveManagerDialog(QDialog):
         paths: AppPaths,
         cfg: ManagerConfig | None = None,
         game_dir: Path | None = None,
+        watcher: SaveBackupWatcher | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.paths = paths
         self.paths.ensure_dirs()
         self.cfg = cfg if cfg is not None else load_config(self.paths.config_file)
+        self._watcher = watcher
         self._centered_once = False
         if game_dir is not None:
             self._game_dir = Path(game_dir)
@@ -54,12 +58,16 @@ class SaveManagerDialog(QDialog):
         load_ui("save_manager_dialog.ui", self.paths, base_widget=self)
 
         self.saveStatusLabel = self.findChild(QLabel, "saveStatusLabel")
+        self.autoBackupCheck = self.findChild(QCheckBox, "autoBackupCheck")
         self.backupsTable = self.findChild(QTableWidget, "backupsTable")
         self.backupLabelEdit = self.findChild(QLineEdit, "backupLabelEdit")
         self.createBackupBtn = self.findChild(QPushButton, "createBackupBtn")
         self.restoreBackupBtn = self.findChild(QPushButton, "restoreBackupBtn")
         self.deleteBackupBtn = self.findChild(QPushButton, "deleteBackupBtn")
         self.closeBtn = self.findChild(QPushButton, "closeBtn")
+
+        if self.autoBackupCheck is not None:
+            self.autoBackupCheck.setChecked(self.cfg.auto_save_backup)
 
         self._setup_table()
         self._connect_signals()
@@ -87,6 +95,8 @@ class SaveManagerDialog(QDialog):
             header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
 
     def _connect_signals(self) -> None:
+        if self.autoBackupCheck is not None:
+            self.autoBackupCheck.toggled.connect(self._on_auto_backup_toggled)
         if self.createBackupBtn is not None:
             self.createBackupBtn.clicked.connect(self._on_create_backup)
         if self.restoreBackupBtn is not None:
@@ -95,6 +105,26 @@ class SaveManagerDialog(QDialog):
             self.deleteBackupBtn.clicked.connect(self._on_delete_backup)
         if self.closeBtn is not None:
             self.closeBtn.clicked.connect(self.accept)
+        if self._watcher is not None:
+            self._watcher.backup_created.connect(self._on_watcher_backup_created)
+
+    def _on_watcher_backup_created(self, _info: object) -> None:
+        self._refresh()
+
+    def _on_auto_backup_toggled(self, checked: bool) -> None:
+        self.cfg.auto_save_backup = checked
+        save_config(self.paths.config_file, self.cfg)
+        if self._watcher is not None:
+            gdir = self._game_dir if str(self._game_dir) not in ("", ".") else None
+            self._watcher.configure(gdir, checked)
+
+    def done(self, result: int) -> None:
+        if self._watcher is not None:
+            try:
+                self._watcher.backup_created.disconnect(self._on_watcher_backup_created)
+            except (RuntimeError, TypeError):
+                pass
+        super().done(result)
 
     def _refresh(self) -> None:
         if self.saveStatusLabel is not None:
@@ -128,7 +158,8 @@ class SaveManagerDialog(QDialog):
             size_item = QTableWidgetItem(f"{info.size_bytes} B")
             size_item.setFlags(size_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
 
-            type_item = QTableWidgetItem("Safety" if info.is_safety_backup else "Manual")
+            kind_label = "Safety" if info.is_safety_backup else ("Auto" if info.is_auto_backup else "Manual")
+            type_item = QTableWidgetItem(kind_label)
             type_item.setFlags(type_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
 
             self.backupsTable.setItem(row_idx, 0, id_item)
@@ -195,6 +226,8 @@ class SaveManagerDialog(QDialog):
 
         try:
             restore_backup(backup_id, self._game_dir, self.paths)
+            if self._watcher is not None:
+                self._watcher.sync_current_hash()
         except (FileNotFoundError, ValueError, OSError) as exc:
             QMessageBox.warning(self, "Restore Failed", str(exc))
         self._refresh()

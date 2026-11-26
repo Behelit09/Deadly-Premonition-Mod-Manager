@@ -30,6 +30,7 @@ ASI_LOADER_REPO = "ThirteenAG/Ultimate-ASI-Loader"
 DXVK_REPO = "doitsujin/dxvk"
 ZACHFIX_REPO = "h714je/ZachFix"
 VULKAN_IMPLICIT_LAYERS_SUBKEY = r"Software\WOW6432Node\Khronos\Vulkan\ImplicitLayers"
+VULKAN_IMPLICIT_LAYERS_HKCU_SUBKEY = r"Software\Khronos\Vulkan\ImplicitLayers"
 
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
 _RESHADE_EXE_RE = re.compile(r"^reshade_setup_.*\.exe$", re.IGNORECASE)
@@ -236,13 +237,14 @@ def detect_reshade_source(mods_source_dir: Path) -> ReShadeSource | None:
     return None
 
 
-def _default_reshade_layer_json() -> bytes:
+def _default_reshade_layer_json(dll_path: Path | None = None) -> bytes:
+    lib_path = str(dll_path.resolve()) if dll_path is not None else ".\\ReShade32.dll"
     payload = {
         "file_format_version": "1.0.0",
         "layer": {
             "name": "VK_LAYER_reshade",
             "type": "GLOBAL",
-            "library_path": ".\\ReShade32.dll",
+            "library_path": lib_path,
             "api_version": "1.3.0",
             "implementation_version": "1",
             "description": "ReShade Vulkan Layer",
@@ -252,6 +254,35 @@ def _default_reshade_layer_json() -> bytes:
         },
     }
     return (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+
+
+def _normalize_reshade_layer_json(json_bytes: bytes | None, dll_path: Path) -> bytes:
+    if json_bytes:
+        try:
+            payload = json.loads(json_bytes.decode("utf-8", errors="replace"))
+            if isinstance(payload, dict) and isinstance(payload.get("layer"), dict):
+                payload["layer"]["library_path"] = str(dll_path.resolve())
+                return (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+        except (ValueError, TypeError):
+            pass
+    return _default_reshade_layer_json(dll_path)
+
+
+def _default_reshade_ini() -> str:
+    return (
+        "[GENERAL]\n"
+        "EffectSearchPaths=.\\reshade-shaders\\Shaders\\**\n"
+        "TextureSearchPaths=.\\reshade-shaders\\Textures\\**\n"
+        "PresetPath=.\\ReShadePreset.ini\n"
+    )
+
+
+def _ensure_reshade_support_files(game_dir: Path) -> None:
+    (game_dir / "reshade-shaders" / "Shaders").mkdir(parents=True, exist_ok=True)
+    (game_dir / "reshade-shaders" / "Textures").mkdir(parents=True, exist_ok=True)
+    ini_path = game_dir / "ReShade.ini"
+    if not ini_path.exists():
+        _atomic_write_bytes(ini_path, _default_reshade_ini().encode("utf-8"))
 
 
 def _extract_reshade_from_zip(sfx_path: Path) -> tuple[bytes, bytes | None]:
@@ -475,38 +506,58 @@ def _extract_dxvk_x32_d3d9(archive_path: Path) -> bytes:
 
 
 def set_hkcu_vulkan_implicit_layer(layer_json_path: Path, enabled: bool) -> None:
-    """Register or remove ReShade32.json under HKCU WOW6432Node Vulkan ImplicitLayers."""
+    """Register or remove ReShade32.json under HKCU Khronos Vulkan ImplicitLayers."""
     if winreg is None:
         return
 
     value_name = str(Path(layer_json_path))
+    subkeys = (VULKAN_IMPLICIT_LAYERS_HKCU_SUBKEY, VULKAN_IMPLICIT_LAYERS_SUBKEY)
     if enabled:
-        key = winreg.CreateKeyEx(
-            winreg.HKEY_CURRENT_USER,
-            VULKAN_IMPLICIT_LAYERS_SUBKEY,
-            0,
-            winreg.KEY_SET_VALUE,
-        )
-        try:
-            winreg.SetValueEx(key, value_name, 0, winreg.REG_DWORD, 0)
-        finally:
-            winreg.CloseKey(key)
-    else:
-        try:
-            key = winreg.OpenKey(
+        for subkey in subkeys:
+            key = winreg.CreateKeyEx(
                 winreg.HKEY_CURRENT_USER,
-                VULKAN_IMPLICIT_LAYERS_SUBKEY,
+                subkey,
                 0,
                 winreg.KEY_SET_VALUE,
             )
-        except FileNotFoundError:
-            return
-        try:
-            winreg.DeleteValue(key, value_name)
-        except FileNotFoundError:
-            pass
-        finally:
-            winreg.CloseKey(key)
+            try:
+                winreg.SetValueEx(key, value_name, 0, winreg.REG_DWORD, 0)
+            finally:
+                winreg.CloseKey(key)
+    else:
+        query_access = getattr(winreg, "KEY_QUERY_VALUE", getattr(winreg, "KEY_READ", 0x0001))
+        for subkey in subkeys:
+            try:
+                read_key = winreg.OpenKey(
+                    winreg.HKEY_CURRENT_USER,
+                    subkey,
+                    0,
+                    query_access,
+                )
+            except (FileNotFoundError, PermissionError):
+                continue
+            try:
+                winreg.QueryValueEx(read_key, value_name)
+            except FileNotFoundError:
+                continue
+            finally:
+                winreg.CloseKey(read_key)
+
+            try:
+                key = winreg.OpenKey(
+                    winreg.HKEY_CURRENT_USER,
+                    subkey,
+                    0,
+                    winreg.KEY_SET_VALUE,
+                )
+            except FileNotFoundError:
+                continue
+            try:
+                winreg.DeleteValue(key, value_name)
+            except FileNotFoundError:
+                pass
+            finally:
+                winreg.CloseKey(key)
 
 
 def apply_graphics_api(
@@ -545,6 +596,7 @@ def apply_graphics_api(
                 _atomic_copy_file(artifacts.dll_path, d3d9_path)
             rs_json_path.unlink(missing_ok=True)
             rs_dll_path.unlink(missing_ok=True)
+            _ensure_reshade_support_files(target_game)
             return GraphicsStatus(
                 api="dx9",
                 reshade_active=True,
@@ -600,8 +652,9 @@ def apply_graphics_api(
             )
 
         artifacts = extract_reshade(src, target_game)
-        if artifacts.json_path is None:
-            _atomic_write_bytes(rs_json_path, _default_reshade_layer_json())
+        raw_json = artifacts.json_path.read_bytes() if artifacts.json_path is not None else None
+        _atomic_write_bytes(rs_json_path, _normalize_reshade_layer_json(raw_json, artifacts.dll_path))
+        _ensure_reshade_support_files(target_game)
         set_hkcu_vulkan_implicit_layer(rs_json_path, hkcu_layer)
         return GraphicsStatus(
             api="vulkan",
@@ -672,6 +725,7 @@ def install_reshade_to_game(
             artifacts = extract_reshade(src, Path(tmp_dir))
             _atomic_copy_file(artifacts.dll_path, d3d9_path)
         rs_dll_path.unlink(missing_ok=True)
+        _ensure_reshade_support_files(target_game)
         return GraphicsStatus(
             api="dx9",
             reshade_active=True,
@@ -683,8 +737,9 @@ def install_reshade_to_game(
         )
 
     artifacts = extract_reshade(src, target_game)
-    if artifacts.json_path is None:
-        _atomic_write_bytes(rs_json_path, _default_reshade_layer_json())
+    raw_json = artifacts.json_path.read_bytes() if artifacts.json_path is not None else None
+    _atomic_write_bytes(rs_json_path, _normalize_reshade_layer_json(raw_json, artifacts.dll_path))
+    _ensure_reshade_support_files(target_game)
     set_hkcu_vulkan_implicit_layer(rs_json_path, hkcu_layer)
     if not d3d9_path.is_file():
         warnings.append(
@@ -701,22 +756,30 @@ def install_reshade_to_game(
     )
 
 
+def _append_env_path(env: dict[str, str], var_name: str, value: str) -> None:
+    existing = env.get(var_name, "")
+    parts = [p for p in existing.split(os.pathsep) if p] if existing else []
+    if value not in parts:
+        parts.append(value)
+    env[var_name] = os.pathsep.join(parts)
+
+
 def build_launch_env(
     game_dir: Path,
     api: Literal["dx9", "vulkan"],
     reshade_enabled: bool,
     base_env: dict[str, str] | None = None,
 ) -> dict[str, str]:
-    """Build process environment for launching DP.exe, setting VK_ADD_LAYER_PATH when Vulkan+ReShade."""
+    """Build process environment for launching DP.exe, configuring Vulkan ReShade layer env."""
     env = dict(os.environ if base_env is None else base_env)
     if api == "vulkan" and reshade_enabled:
         target_game = Path(game_dir)
         layer_dir = str(target_game)
-        existing = env.get("VK_ADD_LAYER_PATH", "")
-        parts = [p for p in existing.split(os.pathsep) if p] if existing else []
-        if layer_dir not in parts:
-            parts.append(layer_dir)
-        env["VK_ADD_LAYER_PATH"] = os.pathsep.join(parts)
+        _append_env_path(env, "VK_ADD_LAYER_PATH", layer_dir)
+        _append_env_path(env, "VK_ADD_IMPLICIT_LAYER_PATH", layer_dir)
+        _append_env_path(env, "VK_INSTANCE_LAYERS", "VK_LAYER_reshade")
+        if "RESHADE_BASE_PATH_OVERRIDE" not in env:
+            env["RESHADE_BASE_PATH_OVERRIDE"] = layer_dir
 
         layer_json = target_game / "ReShade32.json"
         if layer_json.is_file():

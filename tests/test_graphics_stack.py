@@ -432,6 +432,10 @@ def test_hkcu_toggle_build_launch_env_and_launch_game(
         (_FakeWinreg.HKEY_CURRENT_USER, graphics_stack.VULKAN_IMPLICIT_LAYERS_SUBKEY),
         str(layer_json),
     ) == (0, _FakeWinreg.REG_DWORD)
+    assert fake_reg.QueryValueEx(
+        (_FakeWinreg.HKEY_CURRENT_USER, graphics_stack.VULKAN_IMPLICIT_LAYERS_HKCU_SUBKEY),
+        str(layer_json),
+    ) == (0, _FakeWinreg.REG_DWORD)
     set_hkcu_vulkan_implicit_layer(layer_json, False)
 
     env = build_launch_env(
@@ -442,6 +446,9 @@ def test_hkcu_toggle_build_launch_env_and_launch_game(
     )
     parts = env["VK_ADD_LAYER_PATH"].split(os.pathsep)
     assert parts == [r"C:\Existing", str(game_dir)]
+    assert str(game_dir) in env["VK_ADD_IMPLICIT_LAYER_PATH"].split(os.pathsep)
+    assert "VK_LAYER_reshade" in env["VK_INSTANCE_LAYERS"].split(os.pathsep)
+    assert env["RESHADE_BASE_PATH_OVERRIDE"] == str(game_dir)
     assert env["ENABLE_RESHADE"] == "1"
 
     captured: dict[str, Any] = {}
@@ -565,12 +572,18 @@ def test_install_reshade_to_game_vulkan_and_dx9_offline(
     assert status_vk.reshade_active is True
     assert (game_dir / "ReShade32.dll").read_bytes() == b"RS_BIN"
     assert (game_dir / "ReShade32.json").is_file()
+    layer_json_data = json.loads((game_dir / "ReShade32.json").read_text(encoding="utf-8"))
+    assert layer_json_data["layer"]["library_path"] == str((game_dir / "ReShade32.dll").resolve())
+    assert (game_dir / "ReShade.ini").is_file()
+    assert (game_dir / "reshade-shaders" / "Shaders").is_dir()
+    assert (game_dir / "reshade-shaders" / "Textures").is_dir()
     assert status_vk.warnings  # Warns if DXVK d3d9.dll not installed yet
     assert is_reshade_installed(game_dir, "vulkan", True)
 
     status_dx9 = install_reshade_to_game(game_dir, app_paths, "dx9", hkcu_layer=False)
     assert status_dx9.reshade_active is True
     assert (game_dir / "d3d9.dll").read_bytes() == b"RS_BIN"
+    assert (game_dir / "ReShade.ini").is_file()
     assert not (game_dir / "ReShade32.json").exists()
     assert not (game_dir / "ReShade32.dll").exists()
     assert is_reshade_installed(game_dir, "dx9", True)

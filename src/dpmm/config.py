@@ -28,6 +28,8 @@ class ManagerConfig:
     reshade_enabled: bool = False
     hkcu_vulkan_layer: bool = False
     first_run_completed: bool = False
+    auto_save_backup: bool = True
+    max_auto_save_backups: int = 20
     mods: list[ModEntry] = field(default_factory=list)
 
 
@@ -60,6 +62,8 @@ def load_config(path: Path) -> ManagerConfig:
         reshade_enabled=bool(raw.get("reshade_enabled", False)),
         hkcu_vulkan_layer=bool(raw.get("hkcu_vulkan_layer", False)),
         first_run_completed=bool(raw.get("first_run_completed", False)),
+        auto_save_backup=bool(raw.get("auto_save_backup", True)),
+        max_auto_save_backups=max(1, int(raw.get("max_auto_save_backups", 20))),
         mods=mods,
     )
 
@@ -74,6 +78,8 @@ def save_config(path: Path, cfg: ManagerConfig) -> None:
         "reshade_enabled": cfg.reshade_enabled,
         "hkcu_vulkan_layer": cfg.hkcu_vulkan_layer,
         "first_run_completed": cfg.first_run_completed,
+        "auto_save_backup": cfg.auto_save_backup,
+        "max_auto_save_backups": max(1, int(cfg.max_auto_save_backups)),
         "mods": [asdict(m) for m in cfg.mods],
     }
 

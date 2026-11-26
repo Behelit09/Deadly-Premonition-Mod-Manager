@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -24,6 +25,7 @@ class SaveBackupInfo:
     file_path: Path
     size_bytes: int
     is_safety_backup: bool = False
+    is_auto_backup: bool = False
 
 
 def _validate_backup_id(backup_id: str, save_backups_dir: Path) -> Path:
@@ -109,6 +111,7 @@ def _read_backup_info(backup_dir: Path) -> SaveBackupInfo:
         file_path=sav_path,
         size_bytes=int(meta.get("size_bytes", stat_res.st_size)),
         is_safety_backup=bool(meta.get("is_safety_backup", False)),
+        is_auto_backup=bool(meta.get("is_auto_backup", False)),
     )
 
 
@@ -131,6 +134,7 @@ def create_backup(
     label: str = "",
     *,
     is_safety_backup: bool = False,
+    is_auto_backup: bool = False,
 ) -> SaveBackupInfo:
     paths.save_backups_dir.mkdir(parents=True, exist_ok=True)
     src_sav = Path(game_dir) / "savedata" / "dp.sav"
@@ -165,6 +169,7 @@ def create_backup(
             "label": label,
             "size_bytes": size_bytes,
             "is_safety_backup": is_safety_backup,
+            "is_auto_backup": is_auto_backup,
         },
     )
 
@@ -175,6 +180,7 @@ def create_backup(
         file_path=dst_sav,
         size_bytes=size_bytes,
         is_safety_backup=is_safety_backup,
+        is_auto_backup=is_auto_backup,
     )
 
 
@@ -209,3 +215,40 @@ def delete_backup(backup_id: str, paths: AppPaths) -> None:
     if not backup_dir.is_dir():
         raise FileNotFoundError(f"Backup not found: {backup_id}")
     shutil.rmtree(backup_dir)
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while chunk := fh.read(65536):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def create_auto_backup_if_changed(
+    game_dir: Path,
+    paths: AppPaths,
+    last_hash: str | None,
+    *,
+    max_auto_backups: int = 20,
+) -> tuple[SaveBackupInfo | None, str | None]:
+    """Create an auto backup if savedata/dp.sav exists, is non-empty, and changed since *last_hash*."""
+    src_sav = Path(game_dir) / "savedata" / "dp.sav"
+    if not src_sav.is_file() or src_sav.stat().st_size == 0:
+        return None, last_hash
+
+    digest = file_sha256(src_sav)
+    if digest == last_hash:
+        return None, last_hash
+
+    info = create_backup(game_dir, paths, label="auto_save", is_auto_backup=True)
+
+    keep = max(1, int(max_auto_backups))
+    auto_backups = [b for b in list_backups(paths) if b.is_auto_backup]
+    for old in auto_backups[keep:]:
+        try:
+            delete_backup(old.backup_id, paths)
+        except (FileNotFoundError, ValueError, OSError):
+            pass
+
+    return info, digest

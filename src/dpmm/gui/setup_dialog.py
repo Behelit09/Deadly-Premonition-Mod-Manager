@@ -323,6 +323,17 @@ class SetupDialog(QDialog):
         self._refresh_reshade_status()
         if status.warnings:
             QMessageBox.information(self, "ReShade Installed", "\n".join(status.warnings))
+        else:
+            mode_msg = (
+                "ReShade 32-bit Vulkan layer installed (ReShade32.dll + ReShade32.json + ReShade.ini)."
+                if api == "vulkan"
+                else "ReShade 32-bit installed as d3d9.dll + ReShade.ini for DirectX 9."
+            )
+            QMessageBox.information(
+                self,
+                "ReShade Installed",
+                f"{mode_msg}\nPress Home in-game to open the ReShade overlay.",
+            )
 
     def _selected_api(self) -> Literal["dx9", "vulkan"]:
         if self.apiVulkanRadio is not None and self.apiVulkanRadio.isChecked():

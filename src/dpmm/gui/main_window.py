@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 import httpx
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPixmap, QShowEvent
+from PySide6.QtGui import QCloseEvent, QColor, QPainter, QPaintEvent, QPixmap, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -32,8 +32,9 @@ from dpmm.core.github_client import DEFAULT_CATALOG_URL, CatalogEntry
 from dpmm.core.graphics_stack import install_default_zachfix, launch_game, safe_asset_filename
 from dpmm.gui.ini_dialog import IniSettingsDialog
 from dpmm.gui.save_dialog import SaveManagerDialog
+from dpmm.gui.save_watcher import SaveBackupWatcher
 from dpmm.gui.setup_dialog import SetupDialog
-from dpmm.gui.ui_loader import center_on_screen, load_theme, load_ui, make_frosted_pixmap
+from dpmm.gui.ui_loader import apply_app_icon, center_on_screen, load_theme, load_ui, make_frosted_pixmap
 from dpmm.paths import AppPaths
 
 _MOD_ID_CLEAN_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -64,8 +65,12 @@ class MainWindow(QMainWindow):
         self._bg_frosted = QPixmap()
 
         load_ui("main_window.ui", self.paths, base_widget=self)
-        if QApplication.instance() is not None:
-            load_theme(QApplication.instance(), self.paths)
+        app_inst = QApplication.instance()
+        icon = apply_app_icon(app_inst if isinstance(app_inst, QApplication) else None, self.paths)
+        if not icon.isNull():
+            self.setWindowIcon(icon)
+        if app_inst is not None:
+            load_theme(app_inst, self.paths)
 
         self.sidebarWidget = self.findChild(QWidget, "sidebarWidget")
         self.navMyModsBtn = self.findChild(QPushButton, "navMyModsBtn")
@@ -92,8 +97,24 @@ class MainWindow(QMainWindow):
         if self.pageStack is not None and self.myModsPage is not None:
             self.pageStack.setCurrentWidget(self.myModsPage)
 
+        self.save_watcher = SaveBackupWatcher(self.paths, self.cfg, parent=self)
+        self.save_watcher.backup_created.connect(self._on_auto_save_created)
+        self._configure_save_watcher()
+
         self._connect_signals()
         self._refresh_mods_list()
+
+    def _configure_save_watcher(self) -> None:
+        gdir = Path(self.cfg.game_dir) if game_detect.validate_game_dir(self.cfg.game_dir) else None
+        self.save_watcher.configure(gdir, self.cfg.auto_save_backup)
+
+    def _on_auto_save_created(self, info: object) -> None:
+        backup_id = getattr(info, "backup_id", "auto_save")
+        self._set_status(f"Auto-backed up save: {backup_id}")
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self.save_watcher.stop()
+        super().closeEvent(event)
 
     def paintEvent(self, event: QPaintEvent) -> None:
         if not self._bg_source.isNull() and self.width() > 0 and self.height() > 0:
@@ -214,11 +235,18 @@ class MainWindow(QMainWindow):
                     QMessageBox.warning(self, "Deploy Failed", str(exc))
             if any(m.mod_id.casefold() == "zachfix" and m.enabled for m in self.cfg.mods):
                 self._ensure_zachfix_dirs()
+        self._configure_save_watcher()
         self._refresh_mods_list()
 
     def open_save_manager(self) -> None:
         gdir = Path(self.cfg.game_dir) if self.cfg.game_dir.strip() else None
-        dlg = SaveManagerDialog(self.paths, self.cfg, game_dir=gdir, parent=self)
+        dlg = SaveManagerDialog(
+            self.paths,
+            self.cfg,
+            game_dir=gdir,
+            watcher=self.save_watcher,
+            parent=self,
+        )
         dlg.exec()
 
     def _mod_has_ini(self, mod: ModEntry) -> bool:

@@ -715,7 +715,9 @@ def test_beta02_removed_buttons_first_launch_zachfix_reshade_centering_and_row_h
 
     assert win.findChild(QPushButton, "reloadThemeBtn") is None
 
+    monkeypatch.setattr("dpmm.core.graphics_stack.winreg", None)
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **kw: QMessageBox.StandardButton.Ok)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **kw: QMessageBox.StandardButton.Ok)
     monkeypatch.setattr(SetupDialog, "exec", lambda self: 1)
 
     win.show()
@@ -756,5 +758,57 @@ def test_beta02_removed_buttons_first_launch_zachfix_reshade_centering_and_row_h
     assert (gdir / "d3d9.dll").read_bytes() == b"RS32_BYTES"
     assert not (gdir / "ReShade32.json").exists()
     assert "Installed (DX9)" in dlg.reshadeStatusLabel.text()
+
+
+def test_beta03_live_save_watcher_auto_backup_and_fk_icon(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.util
+    from dpmm.gui.save_watcher import SaveBackupWatcher
+    from dpmm.gui.ui_loader import apply_app_icon
+
+    spec = importlib.util.spec_from_file_location("dpmm_build_script", REPO_ROOT / "build.py")
+    assert spec is not None and spec.loader is not None
+    build_script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build_script)
+
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    (gdir / "savedata").mkdir(parents=True)
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+    sav = gdir / "savedata" / "dp.sav"
+    sav.write_bytes(b"INITIAL_SAVE")
+
+    # Icon loading and PyInstaller --icon flag check
+    icon = apply_app_icon(QApplication.instance(), paths)
+    assert not icon.isNull()
+    cmd = build_script.build_command(REPO_ROOT, build_script.parse_args([]))
+    assert "--icon" in cmd
+    assert any(part.endswith("FK.ico") for part in cmd)
+
+    # Watcher ignores initial save, triggers on change, and SaveManagerDialog shows Auto row + toggle
+    cfg = ManagerConfig(game_dir=str(gdir), first_run_completed=True, auto_save_backup=True)
+    watcher = SaveBackupWatcher(paths, cfg, debounce_ms=20, poll_interval_ms=60000)
+    watcher.configure(gdir, True)
+    assert watcher.check_now() is None
+
+    sav.write_bytes(b"IN_GAME_AUTOSAVE_1")
+    created = watcher.check_now()
+    assert created is not None and created.is_auto_backup is True
+
+    dlg = SaveManagerDialog(paths, cfg=cfg, game_dir=gdir, watcher=watcher)
+    qtbot.addWidget(dlg)
+    assert dlg.autoBackupCheck is not None and dlg.autoBackupCheck.isChecked()
+    assert dlg.backupsTable.rowCount() == 1
+    assert dlg.backupsTable.item(0, 4).text() == "Auto"
+
+    # Toggling autoBackupCheck off persists config and stops watcher
+    dlg.autoBackupCheck.setChecked(False)
+    assert cfg.auto_save_backup is False
+    assert load_config(paths.config_file).auto_save_backup is False
+    sav.write_bytes(b"IN_GAME_AUTOSAVE_2")
+    assert watcher.check_now() is None
+    watcher.stop()
+
 
 
