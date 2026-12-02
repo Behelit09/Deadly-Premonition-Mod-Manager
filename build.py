@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 HIDDEN_IMPORTS = [
+    "PySide6.QtNetwork",
     "PySide6.QtUiTools",
     "PySide6.QtXml",
     "httpx",

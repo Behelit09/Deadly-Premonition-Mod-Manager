@@ -26,6 +26,7 @@ from dpmm.core import game_detect, github_client
 from dpmm.core.archive_importer import SecurityError
 from dpmm.core.graphics_stack import (
     apply_graphics_api,
+    cleanup_game_install,
     detect_reshade_source,
     install_asi_loader,
     install_reshade_to_game,
@@ -79,6 +80,7 @@ class SetupDialog(QDialog):
         self.apiVulkanRadio = self.findChild(QRadioButton, "apiVulkanRadio")
         self.hkcuVulkanCheck = self.findChild(QCheckBox, "hkcuVulkanCheck")
         self.applyGraphicsBtn = self.findChild(QPushButton, "applyGraphicsBtn")
+        self.restoreGameBtn = self.findChild(QPushButton, "restoreGameBtn")
         self.closeBtn = self.findChild(QPushButton, "closeBtn")
 
         self._populate_from_config()
@@ -144,6 +146,8 @@ class SetupDialog(QDialog):
             self.apiVulkanRadio.toggled.connect(lambda _=False: self._refresh_reshade_status())
         if self.applyGraphicsBtn is not None:
             self.applyGraphicsBtn.clicked.connect(self._on_apply_graphics)
+        if self.restoreGameBtn is not None:
+            self.restoreGameBtn.clicked.connect(self._on_restore_game)
         if self.closeBtn is not None:
             self.closeBtn.clicked.connect(self.accept)
 
@@ -379,6 +383,60 @@ class SetupDialog(QDialog):
 
         if status.warnings:
             QMessageBox.information(self, "Graphics API Applied", "\n".join(status.warnings))
+
+    def _on_restore_game(self) -> None:
+        gdir = self._require_valid_game_dir()
+        if gdir is None:
+            return
+
+        reply = QMessageBox.question(
+            self,
+            "Restore Original Game Files",
+            "This will clean all manager-installed modifications from the game folder:\n"
+            "- Undeploy all mods and restore vanilla backups\n"
+            "- Remove Ultimate ASI Loader (winmm.dll)\n"
+            "- Revert the 4GB LAA patch using DP.exe.Backup (if present)\n"
+            "- Remove DXVK (d3d9.dll), ReShade32.*, ReShade.ini, reshade-shaders/, and unregister the Vulkan layer\n\n"
+            "Your save files (savedata/dp.sav), save backups, and staged mods in the manager will NOT be deleted.\n\n"
+            "Continue?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        self.cfg.game_dir = str(gdir)
+        try:
+            report = cleanup_game_install(self.cfg, self.paths)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Restore Failed", str(exc))
+            return
+
+        self._populate_from_config()
+        self._refresh_statuses()
+
+        if (
+            not report.removed_files
+            and not report.removed_dirs
+            and not report.restored_files
+            and not report.reverted_4gb_patch
+            and not report.warnings
+        ):
+            summary = "Game folder is already clean."
+        else:
+            lines = [
+                f"Removed {len(report.removed_files)} file(s) and {len(report.removed_dirs)} folder(s).",
+            ]
+            if report.restored_files:
+                lines.append(f"Restored {len(report.restored_files)} original file(s).")
+            if report.reverted_4gb_patch:
+                lines.append("Reverted 4GB LAA patch on DP.exe.")
+            if report.warnings:
+                lines.append("")
+                lines.extend(report.warnings)
+            summary = "\n".join(lines)
+
+        QMessageBox.information(self, "Game Files Restored", summary)
 
     def _persist_on_close(self) -> None:
         if self.gameDirEdit is not None:

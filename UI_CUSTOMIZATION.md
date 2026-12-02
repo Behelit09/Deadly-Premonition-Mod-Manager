@@ -134,6 +134,7 @@ Every `objectName` listed below must remain present inside its `.ui` file so the
 | `apiVulkanRadio` | `QRadioButton` | Select Vulkan (DXVK) graphics API |
 | `hkcuVulkanCheck` | `QCheckBox` | Register HKCU Vulkan implicit layer |
 | `applyGraphicsBtn` | `QPushButton` | Apply Graphics API and ReShade settings |
+| `restoreGameBtn` | `QPushButton` | Undeploy mods, remove ASI/DXVK/ReShade, and revert 4GB patch |
 | `closeBtn` | `QPushButton` | Close the Setup Dialog |
 
 ### `ui/ini_settings_dialog.ui`

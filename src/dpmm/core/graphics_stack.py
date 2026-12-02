@@ -23,7 +23,9 @@ except ImportError:  # pragma: no cover - non-Windows fallback
 
 from dpmm.config import ManagerConfig, ModEntry, save_config
 from dpmm.core.archive_importer import SecurityError, import_archive
+from dpmm.core.deployer import restore_vanilla
 from dpmm.core.github_client import GitHubClient, ReleaseAsset
+from dpmm.core.pe_patcher import is_laa_patched, revert_4gb_patch
 from dpmm.paths import AppPaths
 
 ASI_LOADER_REPO = "ThirteenAG/Ultimate-ASI-Loader"
@@ -57,6 +59,37 @@ class GraphicsStatus:
     reshade_dll_path: Path | None
     reshade_json_path: Path | None
     warnings: list[str] = field(default_factory=list)
+
+
+@dataclass
+class FullCleanupReport:
+    removed_files: list[str] = field(default_factory=list)
+    removed_dirs: list[str] = field(default_factory=list)
+    restored_files: list[str] = field(default_factory=list)
+    reverted_4gb_patch: bool = False
+    unregistered_vulkan_layer: bool = False
+    warnings: list[str] = field(default_factory=list)
+
+
+_CLEANUP_GAME_FILES = (
+    "winmm.dll",
+    "d3d9.dll",
+    "ReShade32.dll",
+    "ReShade32.json",
+    "ReShade.ini",
+    "ReShade.log",
+    "DP_d3d9.log",
+    "DPLauncher_d3d9.log",
+    "DP.dxvk-cache",
+    "DPLauncher.dxvk-cache",
+)
+_CLEANUP_EMPTY_DIRS = (
+    Path("ZachFix") / "textures" / "override",
+    Path("ZachFix") / "textures",
+    Path("ZachFix") / "glyphs",
+    Path("ZachFix"),
+    Path("scripts"),
+)
 
 
 def _atomic_write_bytes(dst: Path, payload: bytes) -> None:
@@ -809,3 +842,74 @@ def launch_game(
 
     env = build_launch_env(target_game, api=api, reshade_enabled=reshade_enabled, base_env=base_env)
     return subprocess.Popen([str(exe_path)], cwd=str(target_game), env=env)
+
+
+def cleanup_game_install(cfg: ManagerConfig, paths: AppPaths) -> FullCleanupReport:
+    """Undeploy mods, remove ASI/DXVK/ReShade artifacts, revert 4GB patch, and restore vanilla files."""
+    if not cfg.game_dir or not cfg.game_dir.strip():
+        raise ValueError("game_dir must not be empty")
+    game_dir = Path(cfg.game_dir).resolve()
+    if not game_dir.is_dir():
+        raise FileNotFoundError(f"Game directory does not exist: {game_dir}")
+
+    vanilla = restore_vanilla(cfg, paths)
+    report = FullCleanupReport(
+        removed_files=list(vanilla.removed_files),
+        restored_files=list(vanilla.restored_files),
+        warnings=list(vanilla.warnings),
+    )
+
+    exe_path = game_dir / "DP.exe"
+    backup_path = game_dir / "DP.exe.Backup"
+    if exe_path.is_file() and backup_path.is_file():
+        revert_4gb_patch(exe_path)
+        backup_path.unlink(missing_ok=True)
+        report.reverted_4gb_patch = True
+        if "DP.exe" not in report.restored_files:
+            report.restored_files.append("DP.exe")
+        if "DP.exe.Backup" not in report.removed_files:
+            report.removed_files.append("DP.exe.Backup")
+    elif exe_path.is_file():
+        try:
+            if is_laa_patched(exe_path):
+                report.warnings.append(
+                    "DP.exe is 4GB-patched but DP.exe.Backup was not found; could not revert DP.exe."
+                )
+        except (OSError, ValueError):
+            pass
+
+    try:
+        set_hkcu_vulkan_implicit_layer(game_dir / "ReShade32.json", False)
+        report.unregistered_vulkan_layer = True
+    except OSError as exc:
+        report.warnings.append(f"Could not unregister HKCU Vulkan layer: {exc}")
+
+    for rel_name in _CLEANUP_GAME_FILES:
+        target = game_dir / rel_name
+        if target.is_file() or target.is_symlink():
+            target.unlink()
+            if rel_name not in report.removed_files:
+                report.removed_files.append(rel_name)
+
+    rs_shaders = game_dir / "reshade-shaders"
+    if rs_shaders.is_symlink():
+        rs_shaders.unlink()
+        report.removed_dirs.append("reshade-shaders")
+    elif rs_shaders.is_dir():
+        shutil.rmtree(rs_shaders)
+        report.removed_dirs.append("reshade-shaders")
+
+    for rel_dir in _CLEANUP_EMPTY_DIRS:
+        candidate = game_dir / rel_dir
+        if candidate.is_dir() and not candidate.is_symlink():
+            try:
+                candidate.rmdir()
+                report.removed_dirs.append(rel_dir.as_posix())
+            except OSError:
+                pass
+
+    cfg.graphics_api = "dx9"
+    cfg.reshade_enabled = False
+    cfg.hkcu_vulkan_layer = False
+    save_config(paths.config_file, cfg)
+    return report

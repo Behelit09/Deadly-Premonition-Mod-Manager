@@ -24,6 +24,7 @@ from dpmm.core.github_client import GitHubClient
 from dpmm.core.graphics_stack import (
     apply_graphics_api,
     build_launch_env,
+    cleanup_game_install,
     detect_reshade_source,
     extract_reshade,
     install_asi_loader,
@@ -33,6 +34,7 @@ from dpmm.core.graphics_stack import (
     launch_game,
     set_hkcu_vulkan_implicit_layer,
 )
+from dpmm.core.pe_patcher import apply_4gb_patch, is_laa_patched
 from dpmm.paths import AppPaths
 
 
@@ -587,3 +589,143 @@ def test_install_reshade_to_game_vulkan_and_dx9_offline(
     assert not (game_dir / "ReShade32.json").exists()
     assert not (game_dir / "ReShade32.dll").exists()
     assert is_reshade_installed(game_dir, "dx9", True)
+
+
+def _make_pe32_bytes() -> bytes:
+    import struct
+
+    buf = bytearray(0x200)
+    buf[0:2] = b"MZ"
+    pe_off = 0x80
+    struct.pack_into("<I", buf, 0x3C, pe_off)
+    buf[pe_off : pe_off + 4] = b"PE\x00\x00"
+    struct.pack_into("<H", buf, pe_off + 20, 0xE0)
+    struct.pack_into("<H", buf, pe_off + 24, 0x010B)
+    return bytes(buf)
+
+
+def test_cleanup_game_install_restores_vanilla_reverts_patch_and_removes_artifacts(
+    app_paths: AppPaths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dpmm.config import ModEntry, load_config, save_config
+
+    fake_reg = _FakeWinreg()
+    monkeypatch.setattr(graphics_stack, "winreg", fake_reg)
+
+    gdir = tmp_path / "clean_game"
+    (gdir / "savedata").mkdir(parents=True)
+    orig_exe = _make_pe32_bytes()
+    (gdir / "DP.exe").write_bytes(orig_exe)
+    (gdir / "vanilla.txt").write_bytes(b"VANILLA_DATA")
+    (gdir / "savedata" / "dp.sav").write_bytes(b"SAVE_DATA")
+
+    # Apply 4GB patch (creates DP.exe.Backup)
+    apply_4gb_patch(gdir / "DP.exe")
+    assert is_laa_patched(gdir / "DP.exe")
+    assert (gdir / "DP.exe.Backup").is_file()
+
+    # Stage and deploy a mod that overrides vanilla.txt and adds scripts/ZachFix.asi
+    mod_dir = app_paths.mods_dir / "zachfix"
+    (mod_dir / "scripts").mkdir(parents=True)
+    (mod_dir / "scripts" / "ZachFix.asi").write_bytes(b"ZF_ASI")
+    (mod_dir / "vanilla.txt").write_bytes(b"MODDED_DATA")
+    cfg = ManagerConfig(
+        game_dir=str(gdir),
+        graphics_api="vulkan",
+        reshade_enabled=True,
+        hkcu_vulkan_layer=True,
+        mods=[
+            ModEntry(
+                mod_id="zachfix",
+                name="ZachFix",
+                enabled=True,
+                order=0,
+                files=["scripts/ZachFix.asi", "vanilla.txt"],
+            )
+        ],
+    )
+    save_config(app_paths.config_file, cfg)
+    deploy_mods(cfg, app_paths)
+    assert (gdir / "vanilla.txt").read_bytes() == b"MODDED_DATA"
+
+    # Populate ASI/DXVK/ReShade artifacts + empty ZachFix subdirs
+    for fname in (
+        "winmm.dll",
+        "d3d9.dll",
+        "ReShade32.dll",
+        "ReShade32.json",
+        "ReShade.ini",
+        "ReShade.log",
+        "DP_d3d9.log",
+        "DP.dxvk-cache",
+    ):
+        (gdir / fname).write_bytes(b"ARTIFACT")
+    (gdir / "reshade-shaders" / "Shaders").mkdir(parents=True)
+    (gdir / "reshade-shaders" / "Shaders" / "test.fx").write_text("// fx", encoding="utf-8")
+    (gdir / "ZachFix" / "textures" / "override").mkdir(parents=True)
+    (gdir / "ZachFix" / "glyphs").mkdir(parents=True)
+    set_hkcu_vulkan_implicit_layer(gdir / "ReShade32.json", True)
+
+    report = cleanup_game_install(cfg, app_paths)
+    assert report.reverted_4gb_patch is True
+    assert report.unregistered_vulkan_layer is True
+    assert (gdir / "DP.exe").read_bytes() == orig_exe
+    assert not is_laa_patched(gdir / "DP.exe")
+    assert not (gdir / "DP.exe.Backup").exists()
+    assert (gdir / "vanilla.txt").read_bytes() == b"VANILLA_DATA"
+    for fname in (
+        "winmm.dll",
+        "d3d9.dll",
+        "ReShade32.dll",
+        "ReShade32.json",
+        "ReShade.ini",
+        "ReShade.log",
+        "DP_d3d9.log",
+        "DP.dxvk-cache",
+    ):
+        assert not (gdir / fname).exists()
+    assert not (gdir / "reshade-shaders").exists()
+    assert not (gdir / "ZachFix").exists()
+    assert not (gdir / "scripts").exists()
+    assert (gdir / "savedata" / "dp.sav").read_bytes() == b"SAVE_DATA"
+    assert (mod_dir / "scripts" / "ZachFix.asi").is_file()
+    with pytest.raises(FileNotFoundError):
+        fake_reg.QueryValueEx(
+            (_FakeWinreg.HKEY_CURRENT_USER, graphics_stack.VULKAN_IMPLICIT_LAYERS_HKCU_SUBKEY),
+            str(gdir / "ReShade32.json"),
+        )
+
+    reloaded = load_config(app_paths.config_file)
+    assert reloaded.graphics_api == "dx9"
+    assert reloaded.reshade_enabled is False
+    assert reloaded.hkcu_vulkan_layer is False
+    assert reloaded.mods[0].enabled is False
+
+    # Second call is cleanly idempotent
+    second = cleanup_game_install(cfg, app_paths)
+    assert second.reverted_4gb_patch is False
+    assert second.removed_files == []
+    assert second.removed_dirs == []
+    assert second.warnings == []
+
+
+def test_cleanup_game_install_warns_without_backup_and_preserves_custom_files(
+    app_paths: AppPaths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(graphics_stack, "winreg", None)
+    gdir = tmp_path / "edge_game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_pe32_bytes())
+    apply_4gb_patch(gdir / "DP.exe")
+    (gdir / "DP.exe.Backup").unlink()
+
+    custom_tex = gdir / "ZachFix" / "textures" / "override" / "custom.dds"
+    custom_tex.parent.mkdir(parents=True)
+    custom_tex.write_bytes(b"DDS")
+
+    cfg = ManagerConfig(game_dir=str(gdir))
+    report = cleanup_game_install(cfg, app_paths)
+    assert report.reverted_4gb_patch is False
+    assert any("DP.exe.Backup" in w for w in report.warnings)
+    assert custom_tex.read_bytes() == b"DDS"
+

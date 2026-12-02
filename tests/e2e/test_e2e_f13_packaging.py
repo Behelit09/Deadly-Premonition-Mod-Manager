@@ -54,6 +54,7 @@ EXPECTED_UI_OBJECT_NAMES: dict[str, list[str]] = {
         "apiVulkanRadio",
         "hkcuVulkanCheck",
         "applyGraphicsBtn",
+        "restoreGameBtn",
         "closeBtn",
     ],
     "ini_settings_dialog.ui": [

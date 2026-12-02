@@ -263,6 +263,13 @@
      <item>
       <layout class="QHBoxLayout" name="dialogFooterLayout">
        <item>
+        <widget class="QPushButton" name="restoreGameBtn">
+         <property name="text">
+          <string>Restore Original Game Files</string>
+         </property>
+        </widget>
+       </item>
+       <item>
         <spacer name="footerSpacer">
          <property name="orientation">
           <enum>Qt::Orientation::Horizontal</enum>

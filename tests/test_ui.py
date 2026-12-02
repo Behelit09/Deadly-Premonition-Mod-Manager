@@ -844,5 +844,102 @@ def test_beta04_theme_checkbox_radio_and_multires_fk_ico(qtbot, tmp_path: Path) 
     assert not QIcon(str(ico_path)).isNull()
 
 
+def test_beta051_setup_restore_game_button_and_single_instance_guard(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dpmm.core.pe_patcher import apply_4gb_patch
+    from dpmm.main import SingleInstanceGuard, main as dpmm_main, single_instance_key_for_root
+
+    # --- SetupDialog.restoreGameBtn UI flow ---
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    (gdir / "savedata").mkdir(parents=True)
+    orig_exe = _make_minimal_pe32()
+    (gdir / "DP.exe").write_bytes(orig_exe)
+    (gdir / "savedata" / "dp.sav").write_bytes(b"USER_SAVE")
+    apply_4gb_patch(gdir / "DP.exe")
+    (gdir / "winmm.dll").write_bytes(b"ASI")
+    (gdir / "d3d9.dll").write_bytes(b"DXVK")
+
+    cfg = ManagerConfig(
+        game_dir=str(gdir),
+        graphics_api="vulkan",
+        reshade_enabled=True,
+        hkcu_vulkan_layer=True,
+        first_run_completed=True,
+    )
+    save_config(paths.config_file, cfg)
+
+    monkeypatch.setattr("dpmm.core.graphics_stack.winreg", None)
+    dlg = SetupDialog(paths, cfg=cfg)
+    qtbot.addWidget(dlg)
+    assert dlg.restoreGameBtn is not None
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **kw: QMessageBox.StandardButton.No)
+    dlg.restoreGameBtn.click()
+    assert (gdir / "winmm.dll").is_file()
+    assert is_laa_patched(gdir / "DP.exe")
+
+    info_calls: list[str] = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **kw: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **kw: (info_calls.append(str(a)), QMessageBox.StandardButton.Ok)[1])
+    dlg.restoreGameBtn.click()
+
+    assert len(info_calls) == 1
+    assert not (gdir / "winmm.dll").exists()
+    assert not (gdir / "d3d9.dll").exists()
+    assert (gdir / "DP.exe").read_bytes() == orig_exe
+    assert not (gdir / "DP.exe.Backup").exists()
+    assert (gdir / "savedata" / "dp.sav").read_bytes() == b"USER_SAVE"
+    assert dlg.apiDx9Radio.isChecked()
+    assert not dlg.reshadeEnableCheck.isChecked()
+    assert not dlg.hkcuVulkanCheck.isChecked()
+    assert dlg.asiStatusLabel.text() == "Not installed"
+    assert dlg.patchStatusLabel.text() == "Unpatched (2GB limit)"
+
+    # --- SingleInstanceGuard lock + IPC activation ---
+    lock_dir = tmp_path / "locks"
+    key = f"dpmm_test_guard_{tmp_path.name}"
+    g1 = SingleInstanceGuard(key=key, lock_dir=lock_dir)
+    g2 = SingleInstanceGuard(key=key, lock_dir=lock_dir)
+    activated: list[str] = []
+    g1.set_activate_callback(lambda: activated.append("raised"))
+    try:
+        assert g1.acquire() is True
+        assert g2.acquire() is False
+        assert g2.notify_existing() is True
+        qtbot.waitUntil(lambda: activated == ["raised"], timeout=2000)
+    finally:
+        g2.release()
+        g1.release()
+
+    g3 = SingleInstanceGuard(key=key, lock_dir=lock_dir)
+    try:
+        assert g3.acquire() is True
+    finally:
+        g3.release()
+
+    # --- dpmm.main.main rejects second instance without touching config or creating MainWindow ---
+    second_root = tmp_path / "app_root_2"
+    second_root.mkdir()
+    sentinel_cfg = second_root / "config.json"
+    sentinel_cfg.write_text('{"sentinel": true}', encoding="utf-8")
+
+    app_key = single_instance_key_for_root(second_root)
+    holder = SingleInstanceGuard(key=app_key)
+    holder_hits: list[str] = []
+    holder.set_activate_callback(lambda: holder_hits.append("focused"))
+    monkeypatch.setattr("dpmm.main.MainWindow", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("Should not create second MainWindow")))
+    try:
+        assert holder.acquire() is True
+        rc = dpmm_main(["--app-root", str(second_root), "--no-first-run"])
+        assert rc == 0
+        qtbot.waitUntil(lambda: holder_hits == ["focused"], timeout=2000)
+        assert sentinel_cfg.read_text(encoding="utf-8") == '{"sentinel": true}'
+    finally:
+        holder.release()
+
+
+
 
 
