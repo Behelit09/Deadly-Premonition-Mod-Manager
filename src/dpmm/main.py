@@ -101,10 +101,14 @@ class SingleInstanceGuard:
 
     def release(self) -> None:
         """Close the local IPC server and release the lock file."""
-        if self._server is not None:
-            self._server.close()
-            self._server.deleteLater()
-            self._server = None
+        server = self._server
+        self._server = None
+        if server is not None:
+            try:
+                server.close()
+                server.deleteLater()
+            except RuntimeError:
+                pass
         if self._lock.isLocked():
             self._lock.unlock()
 

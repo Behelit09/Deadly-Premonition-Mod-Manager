@@ -341,3 +341,23 @@ def test_install_default_zachfix_empty_game_dir_then_deploy_and_restore(
     assert not glyphs_dir.exists()
     assert override_dir.is_dir()
     assert user_tex.read_bytes() == b"USER_TEX"
+
+
+def test_uninstall_mod_without_game_dir_cleans_staging_and_reindexes_order(
+    app_paths: AppPaths,
+) -> None:
+    from dpmm.config import load_config, save_config
+
+    m1 = _stage_mod(app_paths, "mod1", {"a.asi": b"A"}, order=0)
+    m2 = _stage_mod(app_paths, "mod2", {"b.asi": b"B"}, order=1)
+    cfg = ManagerConfig(game_dir="", mods=[m1, m2])
+    save_config(app_paths.config_file, cfg)
+
+    report = uninstall_mod("mod1", cfg, app_paths)
+    assert report.warnings
+    assert not (app_paths.mods_dir / "mod1").exists()
+    assert not (app_paths.defaults_dir / "mod1").exists()
+    assert (app_paths.mods_dir / "mod2").is_dir()
+
+    reloaded = load_config(app_paths.config_file)
+    assert [(m.mod_id, m.order) for m in reloaded.mods] == [("mod2", 0)]

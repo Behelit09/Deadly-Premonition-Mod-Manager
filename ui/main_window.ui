@@ -6,13 +6,13 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>980</width>
+    <width>1060</width>
     <height>660</height>
    </rect>
   </property>
   <property name="minimumSize">
    <size>
-    <width>880</width>
+    <width>940</width>
     <height>580</height>
    </size>
   </property>
@@ -175,6 +175,13 @@
               <widget class="QPushButton" name="moveDownBtn">
                <property name="text">
                 <string>Move Down</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="removeModBtn">
+               <property name="text">
+                <string>Remove</string>
                </property>
               </widget>
              </item>

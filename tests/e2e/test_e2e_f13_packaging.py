@@ -30,6 +30,7 @@ EXPECTED_UI_OBJECT_NAMES: dict[str, list[str]] = {
         "importModBtn",
         "moveUpBtn",
         "moveDownBtn",
+        "removeModBtn",
         "restoreVanillaBtn",
         "launchGameBtn",
         "conflictBannerLabel",

@@ -106,6 +106,7 @@ Every `objectName` listed below must remain present inside its `.ui` file so the
 | `importModBtn` | `QPushButton` | Import a mod archive |
 | `moveUpBtn` | `QPushButton` | Move selected mod up in load order |
 | `moveDownBtn` | `QPushButton` | Move selected mod down in load order |
+| `removeModBtn` | `QPushButton` | Remove selected mod from manager and game folder |
 | `restoreVanillaBtn` | `QPushButton` | Undeploy mods and restore vanilla backups |
 | `launchGameBtn` | `QPushButton` | Launch `DP.exe` with active mods and API env |
 | `conflictBannerLabel` | `QLabel` | File conflict warning banner |

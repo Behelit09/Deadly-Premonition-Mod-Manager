@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 from dpmm.config import ManagerConfig, ModEntry, load_config, save_config
 from dpmm.core import game_detect, github_client
 from dpmm.core.archive_importer import SecurityError, import_archive
-from dpmm.core.deployer import deploy_mods, detect_conflicts, restore_vanilla
+from dpmm.core.deployer import deploy_mods, detect_conflicts, restore_vanilla, uninstall_mod
 from dpmm.core.github_client import DEFAULT_CATALOG_URL, CatalogEntry
 from dpmm.core.graphics_stack import install_default_zachfix, launch_game, safe_asset_filename
 from dpmm.gui.ini_dialog import IniSettingsDialog
@@ -103,6 +103,7 @@ class MainWindow(QMainWindow):
         self.importModBtn = self.findChild(QPushButton, "importModBtn")
         self.moveUpBtn = self.findChild(QPushButton, "moveUpBtn")
         self.moveDownBtn = self.findChild(QPushButton, "moveDownBtn")
+        self.removeModBtn = self.findChild(QPushButton, "removeModBtn")
         self.restoreVanillaBtn = self.findChild(QPushButton, "restoreVanillaBtn")
         self.launchGameBtn = self.findChild(QPushButton, "launchGameBtn")
         self.conflictBannerLabel = self.findChild(QLabel, "conflictBannerLabel")
@@ -237,6 +238,10 @@ class MainWindow(QMainWindow):
             self.moveUpBtn.clicked.connect(self._on_move_up)
         if self.moveDownBtn is not None:
             self.moveDownBtn.clicked.connect(self._on_move_down)
+        if self.removeModBtn is not None:
+            self.removeModBtn.clicked.connect(self._on_remove_selected_mod)
+        if self.modsListWidget is not None:
+            self.modsListWidget.currentRowChanged.connect(lambda _row: self._update_mod_action_buttons())
         if self.restoreVanillaBtn is not None:
             self.restoreVanillaBtn.clicked.connect(self._on_restore_vanilla)
         if self.launchGameBtn is not None:
@@ -355,9 +360,16 @@ class MainWindow(QMainWindow):
             settings_btn.setEnabled(has_ini)
             settings_btn.clicked.connect(lambda _=False, m=mod: self._open_ini_settings(m))
 
+            remove_btn = QPushButton("Remove", row_widget)
+            remove_btn.setObjectName(f"modRemoveBtn_{mod.mod_id}")
+            remove_btn.setProperty("danger", True)
+            remove_btn.setMinimumHeight(30)
+            remove_btn.clicked.connect(lambda _=False, mid=mod.mod_id: self._remove_mod_by_id(mid))
+
             layout.addWidget(checkbox)
             layout.addWidget(label, 1)
             layout.addWidget(settings_btn)
+            layout.addWidget(remove_btn)
 
             row_widget.ensurePolished()
             layout.activate()
@@ -370,7 +382,14 @@ class MainWindow(QMainWindow):
         if selected_row >= 0:
             self.modsListWidget.setCurrentRow(selected_row)
 
+        self._update_mod_action_buttons()
         self._refresh_conflicts()
+
+    def _update_mod_action_buttons(self) -> None:
+        if self.removeModBtn is None:
+            return
+        row = self.modsListWidget.currentRow() if self.modsListWidget is not None else -1
+        self.removeModBtn.setEnabled(0 <= row < len(self.cfg.mods))
 
     def _on_mod_toggled(self, mod_id: str, enabled: bool) -> None:
         target = next((m for m in self.cfg.mods if m.mod_id == mod_id), None)
@@ -479,6 +498,44 @@ class MainWindow(QMainWindow):
 
     def _on_move_down(self) -> None:
         self._move_selected_mod(1)
+
+    def _on_remove_selected_mod(self) -> None:
+        if self.modsListWidget is None:
+            return
+        row = self.modsListWidget.currentRow()
+        if row < 0 or row >= len(self.cfg.mods):
+            QMessageBox.information(self, "Remove Mod", "Please select a mod to remove.")
+            return
+        self._remove_mod_by_id(self.cfg.mods[row].mod_id)
+
+    def _remove_mod_by_id(self, mod_id: str) -> None:
+        idx = next((i for i, m in enumerate(self.cfg.mods) if m.mod_id == mod_id), None)
+        if idx is None:
+            return
+        target = self.cfg.mods[idx]
+        reply = QMessageBox.question(
+            self,
+            "Remove Mod",
+            f"Remove '{target.name}' completely?\n\n"
+            "This will remove its files from the game folder (restoring any vanilla backups) "
+            "and delete its staged files from the Mod Manager.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        remaining = [m for m in self.cfg.mods if m.mod_id != mod_id]
+        next_select = remaining[min(idx, len(remaining) - 1)].mod_id if remaining else None
+
+        try:
+            uninstall_mod(mod_id, self.cfg, self.paths)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Remove Failed", str(exc))
+            return
+
+        self._refresh_mods_list(select_mod_id=next_select)
+        self._set_status(f"Removed '{target.name}'.")
 
     def _on_restore_vanilla(self) -> None:
         if not game_detect.validate_game_dir(self.cfg.game_dir):

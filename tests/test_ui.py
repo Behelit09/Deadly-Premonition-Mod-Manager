@@ -940,6 +940,84 @@ def test_beta051_setup_restore_game_button_and_single_instance_guard(
         holder.release()
 
 
+def test_beta052_remove_mod_buttons_row_and_bottom_bar(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    (gdir / "scripts").mkdir(parents=True)
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+    (gdir / "vanilla.txt").write_bytes(b"ORIG_VANILLA")
+
+    zip_a = tmp_path / "mod_a.zip"
+    zip_a.write_bytes(
+        _make_zip_bytes(
+            {
+                "scripts/shared.asi": b"A_ASI",
+                "vanilla.txt": b"MOD_A_VANILLA",
+                "mod_a.ini": b"[General]\nEnabled=1\n",
+            }
+        )
+    )
+    zip_b = tmp_path / "mod_b.zip"
+    zip_b.write_bytes(_make_zip_bytes({"scripts/shared.asi": b"B_ASI", "extra/b.bin": b"B_ONLY"}))
+
+    res_a = import_archive(zip_a, "mod_a", paths, mod_name="Mod A")
+    res_b = import_archive(zip_b, "mod_b", paths, mod_name="Mod B")
+
+    cfg = ManagerConfig(
+        game_dir=str(gdir),
+        first_run_completed=True,
+        mods=[
+            ModEntry(mod_id="mod_a", name="Mod A", enabled=True, order=0, files=res_a.files),
+            ModEntry(mod_id="mod_b", name="Mod B", enabled=True, order=1, files=res_b.files),
+        ],
+    )
+    save_config(paths.config_file, cfg)
+    deploy_mods(cfg, paths)
+    assert (gdir / "extra" / "b.bin").is_file()
+    assert (gdir / "vanilla.txt").read_bytes() == b"MOD_A_VANILLA"
+
+    win = MainWindow(paths, cfg=cfg)
+    qtbot.addWidget(win)
+    win.show()
+
+    assert win.removeModBtn is not None
+    assert not win.removeModBtn.isEnabled()
+    assert win.conflictBannerLabel.isVisible()
+
+    # Canceling removal leaves mod intact
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **kw: QMessageBox.StandardButton.No)
+    row_remove_b = win.findChild(QPushButton, "modRemoveBtn_mod_b")
+    assert row_remove_b is not None
+    row_remove_b.click()
+    assert [m.mod_id for m in cfg.mods] == ["mod_a", "mod_b"]
+    assert (gdir / "extra" / "b.bin").is_file()
+
+    # Confirming per-row Remove on mod_b undeploys mod_b, restores mod_a winner, deletes staging/defaults
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **kw: QMessageBox.StandardButton.Yes)
+    row_remove_b.click()
+    assert [m.mod_id for m in cfg.mods] == ["mod_a"]
+    assert not (gdir / "extra" / "b.bin").exists()
+    assert (gdir / "scripts" / "shared.asi").read_bytes() == b"A_ASI"
+    assert not (paths.mods_dir / "mod_b").exists()
+    assert not (paths.defaults_dir / "mod_b").exists()
+    assert not win.conflictBannerLabel.isVisible()
+    assert "Removed 'Mod B'" in win.statusLabel.text()
+
+    # Selecting remaining mod_a enables bottom Remove Mod button and clicking removes it + restores vanilla
+    win.modsListWidget.setCurrentRow(0)
+    assert win.removeModBtn.isEnabled()
+    win.removeModBtn.click()
+    assert cfg.mods == []
+    assert win.modsListWidget.count() == 0
+    assert not win.removeModBtn.isEnabled()
+    assert (gdir / "vanilla.txt").read_bytes() == b"ORIG_VANILLA"
+    assert not (gdir / "scripts" / "shared.asi").exists()
+    assert not (paths.mods_dir / "mod_a").exists()
+    assert load_config(paths.config_file).mods == []
+
+
 
 
 

@@ -91,13 +91,17 @@ QPushButton#applyGraphicsBtn:hover {
     background-color: rgba(182, 34, 46, 245);
 }
 
-QPushButton#restoreGameBtn {
+QPushButton#restoreGameBtn,
+QPushButton#removeModBtn,
+QPushButton[danger="true"] {
     background-color: rgba(74, 24, 28, 228);
     border-color: rgba(214, 92, 96, 175);
     color: #ffdcd8;
 }
 
-QPushButton#restoreGameBtn:hover {
+QPushButton#restoreGameBtn:hover,
+QPushButton#removeModBtn:hover,
+QPushButton[danger="true"]:hover {
     background-color: rgba(162, 32, 42, 242);
     border-color: #f06a72;
 }

@@ -356,7 +356,16 @@ def uninstall_mod(mod_id: str, cfg: ManagerConfig, paths: AppPaths) -> DeployRep
     if idx is None:
         raise ValueError(f"Unknown mod_id: {mod_id}")
     cfg.mods.pop(idx)
-    report = deploy_mods(cfg, paths)
+    for new_order, remaining in enumerate(sorted(cfg.mods, key=lambda m: m.order)):
+        remaining.order = new_order
+
+    has_valid_game_dir = bool(cfg.game_dir and cfg.game_dir.strip() and Path(cfg.game_dir).is_dir())
+    if has_valid_game_dir:
+        report = deploy_mods(cfg, paths)
+    else:
+        report = DeployReport(
+            warnings=["Skipped game folder cleanup because game directory is not configured."]
+        )
 
     for directory in (paths.mods_dir / mod_id, paths.defaults_dir / mod_id):
         if directory.exists():
