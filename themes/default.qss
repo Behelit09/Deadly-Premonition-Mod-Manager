@@ -93,6 +93,7 @@ QPushButton#applyGraphicsBtn:hover {
 
 QPushButton#restoreGameBtn,
 QPushButton#removeModBtn,
+QPushButton#overwriteConflictsBtn,
 QPushButton[danger="true"] {
     background-color: rgba(74, 24, 28, 228);
     border-color: rgba(214, 92, 96, 175);
@@ -101,6 +102,7 @@ QPushButton[danger="true"] {
 
 QPushButton#restoreGameBtn:hover,
 QPushButton#removeModBtn:hover,
+QPushButton#overwriteConflictsBtn:hover,
 QPushButton[danger="true"]:hover {
     background-color: rgba(162, 32, 42, 242);
     border-color: #f06a72;

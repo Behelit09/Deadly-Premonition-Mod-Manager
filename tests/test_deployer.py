@@ -18,6 +18,7 @@ from dpmm.core.deployer import (
     deploy_mods,
     detect_conflicts,
     disable_mod,
+    resolve_conflicts_overwrite,
     restore_vanilla,
     uninstall_mod,
 )
@@ -361,3 +362,53 @@ def test_uninstall_mod_without_game_dir_cleans_staging_and_reindexes_order(
 
     reloaded = load_config(app_paths.config_file)
     assert [(m.mod_id, m.order) for m in reloaded.mods] == [("mod2", 0)]
+
+
+def test_resolve_conflicts_overwrite_keeps_highest_order_winner_and_cleans_losers(
+    app_paths: AppPaths,
+    game_dir: Path,
+) -> None:
+    from dpmm.config import load_config, save_config
+
+    m1 = _stage_mod(
+        app_paths,
+        "mod1",
+        {"scripts/Shared.asi": b"MOD1", "extra/keep1.bin": b"KEEP1"},
+        order=0,
+        enabled=True,
+    )
+    m2 = _stage_mod(
+        app_paths,
+        "mod2",
+        {"scripts/shared.asi": b"MOD2", "extra/keep2.bin": b"KEEP2"},
+        order=1,
+        enabled=True,
+    )
+    m3_disabled = _stage_mod(
+        app_paths,
+        "mod3",
+        {"scripts/shared.asi": b"MOD3_DISABLED"},
+        order=2,
+        enabled=False,
+    )
+    cfg = ManagerConfig(game_dir=str(game_dir), mods=[m1, m2, m3_disabled])
+    save_config(app_paths.config_file, cfg)
+    deploy_mods(cfg, app_paths)
+
+    assert detect_conflicts(cfg.mods, app_paths) == {"scripts/Shared.asi": ["mod1", "mod2"]}
+
+    report = resolve_conflicts_overwrite(cfg, app_paths)
+    assert len(report.overwritten_files) == 1
+    assert report.removed_from_mods == [("mod1", "scripts/Shared.asi")]
+    assert detect_conflicts(cfg.mods, app_paths) == {}
+
+    assert not (app_paths.mods_dir / "mod1" / "scripts" / "Shared.asi").exists()
+    assert not (app_paths.mods_dir / "mod1" / "scripts").exists()
+    assert (app_paths.mods_dir / "mod1" / "extra" / "keep1.bin").is_file()
+    assert (app_paths.mods_dir / "mod2" / "scripts" / "shared.asi").read_bytes() == b"MOD2"
+    assert (app_paths.mods_dir / "mod3" / "scripts" / "shared.asi").read_bytes() == b"MOD3_DISABLED"
+    assert (game_dir / "scripts" / "shared.asi").read_bytes() == b"MOD2"
+    assert (game_dir / "extra" / "keep1.bin").read_bytes() == b"KEEP1"
+
+    reloaded = load_config(app_paths.config_file)
+    assert reloaded.mods[0].files == ["extra/keep1.bin"]

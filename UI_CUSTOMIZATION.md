@@ -110,6 +110,7 @@ Every `objectName` listed below must remain present inside its `.ui` file so the
 | `restoreVanillaBtn` | `QPushButton` | Undeploy mods and restore vanilla backups |
 | `launchGameBtn` | `QPushButton` | Launch `DP.exe` with active mods and API env |
 | `conflictBannerLabel` | `QLabel` | File conflict warning banner |
+| `overwriteConflictsBtn` | `QPushButton` | Resolve file conflicts by overwriting lower-priority copies |
 | `catalogListWidget` | `QListWidget` | Available mods catalog list |
 | `refreshCatalogBtn` | `QPushButton` | Refresh catalog from GitHub or fallback |
 | `statusLabel` | `QLabel` | Bottom status bar message label |

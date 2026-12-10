@@ -143,14 +143,31 @@
          <widget class="QWidget" name="myModsPage">
           <layout class="QVBoxLayout" name="myModsLayout">
            <item>
-            <widget class="QLabel" name="conflictBannerLabel">
-             <property name="text">
-              <string/>
-             </property>
-             <property name="wordWrap">
-              <bool>true</bool>
-             </property>
-            </widget>
+            <layout class="QHBoxLayout" name="conflictBannerLayout">
+             <item>
+              <widget class="QLabel" name="conflictBannerLabel">
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+                 <horstretch>1</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
+               </property>
+               <property name="text">
+                <string/>
+               </property>
+               <property name="wordWrap">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="overwriteConflictsBtn">
+               <property name="text">
+                <string>Overwrite</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
            </item>
            <item>
             <widget class="QListWidget" name="modsListWidget"/>

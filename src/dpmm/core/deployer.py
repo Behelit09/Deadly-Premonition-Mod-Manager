@@ -51,6 +51,13 @@ class RestoreReport:
     warnings: list[str] = field(default_factory=list)
 
 
+@dataclass
+class OverwriteReport:
+    overwritten_files: list[str] = field(default_factory=list)
+    removed_from_mods: list[tuple[str, str]] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
 def _validate_mod_id(mod_id: str, paths: AppPaths) -> str:
     if not mod_id or mod_id in {".", ".."} or not _MOD_ID_RE.fullmatch(mod_id):
         raise ValueError(f"Invalid mod_id: {mod_id!r}")
@@ -414,5 +421,73 @@ def restore_vanilla(cfg: ManagerConfig, paths: AppPaths) -> RestoreReport:
     _save_manifest(paths.manifest_file, DeployManifest())
     for mod in cfg.mods:
         mod.enabled = False
+    save_config(paths.config_file, cfg)
+    return report
+
+
+def _prune_empty_parents(stop_root: Path, start_dir: Path) -> None:
+    current = start_dir
+    resolved_stop = stop_root.resolve()
+    while current.resolve() != resolved_stop and current.resolve().is_relative_to(resolved_stop):
+        try:
+            if current.is_dir():
+                current.rmdir()
+        except OSError:
+            break
+        current = current.parent
+
+
+def resolve_conflicts_overwrite(cfg: ManagerConfig, paths: AppPaths) -> OverwriteReport:
+    """Keep the highest-priority enabled mod's copy of each conflicting file and delete duplicates from lower mods."""
+    enabled_mods = sorted((m for m in cfg.mods if m.enabled), key=lambda m: m.order)
+    for mod in enabled_mods:
+        _validate_mod_id(mod.mod_id, paths)
+
+    by_casefold: dict[str, list[tuple[ModEntry, PurePosixPath, Path]]] = {}
+    for mod in enabled_mods:
+        for rel, src_path in _collect_mod_files(mod, paths):
+            by_casefold.setdefault(rel.as_posix().casefold(), []).append((mod, rel, src_path))
+
+    report = OverwriteReport()
+    removed_keys_by_mod: dict[str, set[str]] = {}
+
+    for key, occurrences in by_casefold.items():
+        unique_by_mod: dict[str, tuple[ModEntry, PurePosixPath, Path]] = {}
+        for mod, rel, src_path in occurrences:
+            unique_by_mod[mod.mod_id] = (mod, rel, src_path)
+        if len(unique_by_mod) < 2:
+            continue
+
+        ordered_items = list(unique_by_mod.values())
+        winner_mod, winner_rel, _ = ordered_items[-1]
+        loser_ids: list[str] = []
+
+        for loser_mod, loser_rel, loser_src in ordered_items[:-1]:
+            if loser_src.is_file() or loser_src.is_symlink():
+                loser_src.unlink()
+                _prune_empty_parents(paths.mods_dir / loser_mod.mod_id, loser_src.parent)
+            default_copy = paths.defaults_dir / loser_mod.mod_id / Path(*loser_rel.parts)
+            if default_copy.is_file() or default_copy.is_symlink():
+                default_copy.unlink()
+                _prune_empty_parents(paths.defaults_dir / loser_mod.mod_id, default_copy.parent)
+            removed_keys_by_mod.setdefault(loser_mod.mod_id, set()).add(key)
+            report.removed_from_mods.append((loser_mod.mod_id, loser_rel.as_posix()))
+            loser_ids.append(loser_mod.mod_id)
+
+        report.overwritten_files.append(
+            f"{winner_rel.as_posix()} (kept {winner_mod.mod_id}, removed from {', '.join(loser_ids)})"
+        )
+
+    for mod in enabled_mods:
+        removed_keys = removed_keys_by_mod.get(mod.mod_id)
+        if removed_keys:
+            mod.files = [
+                f for f in mod.files if f.replace("\\", "/").strip("/").casefold() not in removed_keys
+            ]
+
+    if cfg.game_dir and cfg.game_dir.strip() and Path(cfg.game_dir).is_dir():
+        deploy_report = deploy_mods(cfg, paths)
+        report.warnings.extend(deploy_report.warnings)
+
     save_config(paths.config_file, cfg)
     return report

@@ -34,6 +34,7 @@ EXPECTED_UI_OBJECT_NAMES: dict[str, list[str]] = {
         "restoreVanillaBtn",
         "launchGameBtn",
         "conflictBannerLabel",
+        "overwriteConflictsBtn",
         "catalogListWidget",
         "refreshCatalogBtn",
         "statusLabel",

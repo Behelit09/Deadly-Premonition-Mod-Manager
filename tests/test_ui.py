@@ -1018,6 +1018,68 @@ def test_beta052_remove_mod_buttons_row_and_bottom_bar(
     assert load_config(paths.config_file).mods == []
 
 
+def test_beta053_conflict_overwrite_button_and_confirmation(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+
+    zip_a = tmp_path / "mod_a.zip"
+    zip_a.write_bytes(_make_zip_bytes({"scripts/shared.asi": b"A_ASI", "unique_a.bin": b"UA"}))
+    zip_b = tmp_path / "mod_b.zip"
+    zip_b.write_bytes(_make_zip_bytes({"scripts/shared.asi": b"B_ASI", "unique_b.bin": b"UB"}))
+
+    res_a = import_archive(zip_a, "mod_a", paths, mod_name="Mod A")
+    res_b = import_archive(zip_b, "mod_b", paths, mod_name="Mod B")
+
+    cfg = ManagerConfig(
+        game_dir=str(gdir),
+        first_run_completed=True,
+        mods=[
+            ModEntry(mod_id="mod_a", name="Mod A", enabled=True, order=0, files=res_a.files),
+            ModEntry(mod_id="mod_b", name="Mod B", enabled=True, order=1, files=res_b.files),
+        ],
+    )
+    save_config(paths.config_file, cfg)
+    deploy_mods(cfg, paths)
+
+    win = MainWindow(paths, cfg=cfg)
+    qtbot.addWidget(win)
+    win.show()
+
+    assert win.overwriteConflictsBtn is not None
+    assert win.conflictBannerLabel.isVisible()
+    assert win.overwriteConflictsBtn.isVisible()
+
+    # Answering No cancels without deleting conflicting duplicate
+    prompts: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda _parent, title, text, *a: (prompts.append(text), QMessageBox.StandardButton.No)[1],
+    )
+    win.overwriteConflictsBtn.click()
+    assert len(prompts) == 1
+    assert "Are you sure" in prompts[0]
+    assert "Mod B" in prompts[0] and "Mod A" in prompts[0]
+    assert (paths.mods_dir / "mod_a" / "scripts" / "shared.asi").is_file()
+    assert win.conflictBannerLabel.isVisible()
+    assert win.overwriteConflictsBtn.isVisible()
+
+    # Answering Yes resolves conflict (keeps Mod B, removes duplicate from Mod A) and hides banner + button
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **kw: QMessageBox.StandardButton.Yes)
+    win.overwriteConflictsBtn.click()
+    assert not (paths.mods_dir / "mod_a" / "scripts" / "shared.asi").exists()
+    assert (paths.mods_dir / "mod_a" / "unique_a.bin").is_file()
+    assert (paths.mods_dir / "mod_b" / "scripts" / "shared.asi").read_bytes() == b"B_ASI"
+    assert (gdir / "scripts" / "shared.asi").read_bytes() == b"B_ASI"
+    assert not win.conflictBannerLabel.isVisible()
+    assert not win.overwriteConflictsBtn.isVisible()
+    assert "Overwrote 1 conflicting file(s)" in win.statusLabel.text()
+
+
 
 
 

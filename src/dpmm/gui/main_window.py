@@ -27,7 +27,13 @@ from PySide6.QtWidgets import (
 from dpmm.config import ManagerConfig, ModEntry, load_config, save_config
 from dpmm.core import game_detect, github_client
 from dpmm.core.archive_importer import SecurityError, import_archive
-from dpmm.core.deployer import deploy_mods, detect_conflicts, restore_vanilla, uninstall_mod
+from dpmm.core.deployer import (
+    deploy_mods,
+    detect_conflicts,
+    resolve_conflicts_overwrite,
+    restore_vanilla,
+    uninstall_mod,
+)
 from dpmm.core.github_client import DEFAULT_CATALOG_URL, CatalogEntry
 from dpmm.core.graphics_stack import install_default_zachfix, launch_game, safe_asset_filename
 from dpmm.gui.ini_dialog import IniSettingsDialog
@@ -107,6 +113,7 @@ class MainWindow(QMainWindow):
         self.restoreVanillaBtn = self.findChild(QPushButton, "restoreVanillaBtn")
         self.launchGameBtn = self.findChild(QPushButton, "launchGameBtn")
         self.conflictBannerLabel = self.findChild(QLabel, "conflictBannerLabel")
+        self.overwriteConflictsBtn = self.findChild(QPushButton, "overwriteConflictsBtn")
 
         self.catalogListWidget = self.findChild(QListWidget, "catalogListWidget")
         self.refreshCatalogBtn = self.findChild(QPushButton, "refreshCatalogBtn")
@@ -246,6 +253,8 @@ class MainWindow(QMainWindow):
             self.restoreVanillaBtn.clicked.connect(self._on_restore_vanilla)
         if self.launchGameBtn is not None:
             self.launchGameBtn.clicked.connect(self._on_launch_game)
+        if self.overwriteConflictsBtn is not None:
+            self.overwriteConflictsBtn.clicked.connect(self._on_overwrite_conflicts)
         if self.refreshCatalogBtn is not None:
             self.refreshCatalogBtn.clicked.connect(self._refresh_catalog)
 
@@ -307,15 +316,58 @@ class MainWindow(QMainWindow):
 
     def _refresh_conflicts(self) -> None:
         conflicts = detect_conflicts(self.cfg.mods, self.paths)
-        if self.conflictBannerLabel is None:
+        has_conflicts = bool(conflicts)
+        if self.conflictBannerLabel is not None:
+            if has_conflicts:
+                summary = "; ".join(f"{rel} ({', '.join(owners)})" for rel, owners in conflicts.items())
+                self.conflictBannerLabel.setText(f"File conflicts: {summary}")
+                self.conflictBannerLabel.setVisible(True)
+            else:
+                self.conflictBannerLabel.setText("")
+                self.conflictBannerLabel.setVisible(False)
+        if self.overwriteConflictsBtn is not None:
+            self.overwriteConflictsBtn.setVisible(has_conflicts)
+
+    def _on_overwrite_conflicts(self) -> None:
+        conflicts = detect_conflicts(self.cfg.mods, self.paths)
+        if not conflicts:
+            self._refresh_conflicts()
             return
-        if conflicts:
-            summary = "; ".join(f"{rel} ({', '.join(owners)})" for rel, owners in conflicts.items())
-            self.conflictBannerLabel.setText(f"File conflicts: {summary}")
-            self.conflictBannerLabel.setVisible(True)
-        else:
-            self.conflictBannerLabel.setText("")
-            self.conflictBannerLabel.setVisible(False)
+
+        name_by_id = {m.mod_id: m.name for m in self.cfg.mods}
+        preview_lines: list[str] = []
+        items = list(conflicts.items())
+        for rel, owners in items[:8]:
+            winner_name = name_by_id.get(owners[-1], owners[-1])
+            loser_names = ", ".join(name_by_id.get(oid, oid) for oid in owners[:-1])
+            preview_lines.append(f"- {rel}: keep '{winner_name}', remove from {loser_names}")
+        if len(items) > 8:
+            preview_lines.append(f"... and {len(items) - 8} more conflicting file(s).")
+
+        reply = QMessageBox.question(
+            self,
+            "Overwrite Conflicting Files",
+            "Are you sure you want to overwrite the conflicting files?\n\n"
+            "For each conflict, the highest-priority enabled mod (lowest in the list) will keep its copy, "
+            "and duplicate copies will be permanently deleted from the lower-priority mod(s):\n\n"
+            + "\n".join(preview_lines),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            report = resolve_conflicts_overwrite(self.cfg, self.paths)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Overwrite Failed", str(exc))
+            return
+
+        self._refresh_mods_list()
+        self._set_status(
+            f"Overwrote {len(report.overwritten_files)} conflicting file(s) "
+            f"(removed {len(report.removed_from_mods)} duplicate(s))."
+        )
 
     def _refresh_mods_list(self, select_mod_id: str | None = None) -> None:
         if self.modsListWidget is None:
