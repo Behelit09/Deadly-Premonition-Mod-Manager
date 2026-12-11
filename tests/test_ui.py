@@ -1125,6 +1125,8 @@ def test_beta054_remove_button_position_steam_launch_copy_and_command_args(
     assert dlg.steamCopyHintLabel is not None
     assert dlg.steamLaunchEdit.isReadOnly()
     assert dlg.steamLaunchEdit.text() == expected_cmd
+    gap_px = dlg.steamCopyHintLabel.geometry().top() - dlg.steamLaunchEdit.geometry().bottom()
+    assert gap_px >= 10, f"Expected generous gap between steamLaunchEdit and steamCopyHintLabel, got {gap_px}px"
 
     QApplication.clipboard().clear()
     qtbot.mouseClick(dlg.steamLaunchEdit, Qt.MouseButton.LeftButton)

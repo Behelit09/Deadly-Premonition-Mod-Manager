@@ -173,6 +173,8 @@ QLineEdit#steamLaunchEdit {
     font-family: "Consolas", "Cascadia Mono", monospace;
     color: #f3d5a5;
     border: 1px dashed rgba(226, 185, 138, 135);
+    padding: 6px 10px;
+    min-height: 22px;
 }
 
 QLineEdit#steamLaunchEdit:hover {
