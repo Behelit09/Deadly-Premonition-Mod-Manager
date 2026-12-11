@@ -44,6 +44,8 @@ EXPECTED_UI_OBJECT_NAMES: dict[str, list[str]] = {
         "gameDirEdit",
         "browseGameDirBtn",
         "autoDetectBtn",
+        "steamLaunchEdit",
+        "steamCopyHintLabel",
         "asiStatusLabel",
         "installAsiBtn",
         "patchStatusLabel",

@@ -196,13 +196,6 @@
               </widget>
              </item>
              <item>
-              <widget class="QPushButton" name="removeModBtn">
-               <property name="text">
-                <string>Remove</string>
-               </property>
-              </widget>
-             </item>
-             <item>
               <spacer name="actionsSpacer">
                <property name="orientation">
                 <enum>Qt::Orientation::Horizontal</enum>
@@ -214,6 +207,13 @@
                 </size>
                </property>
               </spacer>
+             </item>
+             <item>
+              <widget class="QPushButton" name="removeModBtn">
+               <property name="text">
+                <string>Remove</string>
+               </property>
+              </widget>
              </item>
              <item>
               <widget class="QPushButton" name="restoreVanillaBtn">

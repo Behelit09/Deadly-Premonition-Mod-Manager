@@ -985,18 +985,20 @@ def test_beta052_remove_mod_buttons_row_and_bottom_bar(
     assert win.removeModBtn is not None
     assert not win.removeModBtn.isEnabled()
     assert win.conflictBannerLabel.isVisible()
+    assert win.findChild(QPushButton, "modRemoveBtn_mod_a") is None
+    assert win.findChild(QPushButton, "modRemoveBtn_mod_b") is None
 
-    # Canceling removal leaves mod intact
+    # Canceling removal via bottom Remove leaves mod intact
+    win.modsListWidget.setCurrentRow(1)
+    assert win.removeModBtn.isEnabled()
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **kw: QMessageBox.StandardButton.No)
-    row_remove_b = win.findChild(QPushButton, "modRemoveBtn_mod_b")
-    assert row_remove_b is not None
-    row_remove_b.click()
+    win.removeModBtn.click()
     assert [m.mod_id for m in cfg.mods] == ["mod_a", "mod_b"]
     assert (gdir / "extra" / "b.bin").is_file()
 
-    # Confirming per-row Remove on mod_b undeploys mod_b, restores mod_a winner, deletes staging/defaults
+    # Confirming bottom Remove on mod_b undeploys mod_b, restores mod_a winner, deletes staging/defaults
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **kw: QMessageBox.StandardButton.Yes)
-    row_remove_b.click()
+    win.removeModBtn.click()
     assert [m.mod_id for m in cfg.mods] == ["mod_a"]
     assert not (gdir / "extra" / "b.bin").exists()
     assert (gdir / "scripts" / "shared.asi").read_bytes() == b"A_ASI"
@@ -1005,7 +1007,7 @@ def test_beta052_remove_mod_buttons_row_and_bottom_bar(
     assert not win.conflictBannerLabel.isVisible()
     assert "Removed 'Mod B'" in win.statusLabel.text()
 
-    # Selecting remaining mod_a enables bottom Remove Mod button and clicking removes it + restores vanilla
+    # Selecting remaining mod_a enables bottom Remove button and clicking removes it + restores vanilla
     win.modsListWidget.setCurrentRow(0)
     assert win.removeModBtn.isEnabled()
     win.removeModBtn.click()
@@ -1078,6 +1080,88 @@ def test_beta053_conflict_overwrite_button_and_confirmation(
     assert not win.conflictBannerLabel.isVisible()
     assert not win.overwriteConflictsBtn.isVisible()
     assert "Overwrote 1 conflicting file(s)" in win.statusLabel.text()
+
+
+def test_beta054_remove_button_position_steam_launch_copy_and_command_args(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QHBoxLayout
+    from dpmm.gui.setup_dialog import build_steam_launch_option
+    from dpmm.main import main as dpmm_main
+
+    paths = _make_isolated_paths(tmp_path)
+    fake_exe = paths.app_root / "DeadlyPremonitionModManager.exe"
+    fake_exe.write_bytes(b"MZ")
+
+    # MainWindow: removeModBtn is immediately left of restoreVanillaBtn in myModsActionsLayout
+    win = MainWindow(paths, cfg=ManagerConfig(first_run_completed=True))
+    qtbot.addWidget(win)
+    actions_layout = win.findChild(QHBoxLayout, "myModsActionsLayout")
+    assert actions_layout is not None
+    order_names: list[str] = []
+    for i in range(actions_layout.count()):
+        w = actions_layout.itemAt(i).widget()
+        if w is not None:
+            order_names.append(w.objectName())
+    assert order_names == [
+        "importModBtn",
+        "moveUpBtn",
+        "moveDownBtn",
+        "removeModBtn",
+        "restoreVanillaBtn",
+        "launchGameBtn",
+    ]
+
+    # SetupDialog: Steam launch option detects path automatically (non-frozen & frozen) and copies on click
+    dlg = SetupDialog(paths, cfg=ManagerConfig(first_run_completed=True))
+    qtbot.addWidget(dlg)
+    dlg.show()
+    QApplication.processEvents()
+
+    expected_cmd = f'"{fake_exe.resolve()}" %command%'
+    assert dlg.steamLaunchEdit is not None
+    assert dlg.steamCopyHintLabel is not None
+    assert dlg.steamLaunchEdit.isReadOnly()
+    assert dlg.steamLaunchEdit.text() == expected_cmd
+
+    QApplication.clipboard().clear()
+    qtbot.mouseClick(dlg.steamLaunchEdit, Qt.MouseButton.LeftButton)
+    assert QApplication.clipboard().text() == expected_cmd
+    assert "Copied to clipboard" in dlg.steamCopyHintLabel.text()
+
+    frozen_exe = tmp_path / "portable" / "DeadlyPremonitionModManager.exe"
+    frozen_exe.parent.mkdir()
+    frozen_exe.write_bytes(b"MZ")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(frozen_exe))
+    assert build_steam_launch_option(paths) == f'"{frozen_exe.resolve()}" %command%'
+
+    # dpmm.main.main ignores Steam %command% positional arguments without SystemExit
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    created: list[str] = []
+    monkeypatch.setattr(
+        "dpmm.main.MainWindow",
+        lambda p, cfg=None: (created.append("ok"), win)[1],
+    )
+    steam_app_root = tmp_path / "steam_launch_root"
+    steam_app_root.mkdir()
+    try:
+        rc = dpmm_main(
+            [
+                "--app-root",
+                str(steam_app_root),
+                "--no-first-run",
+                r"D:\Games\Deadly Premonition\DPLauncher.exe",
+            ]
+        )
+        assert rc == 0
+        assert created == ["ok"]
+    finally:
+        guard = getattr(win, "_instance_guard", None)
+        if guard is not None:
+            guard.release()
 
 
 

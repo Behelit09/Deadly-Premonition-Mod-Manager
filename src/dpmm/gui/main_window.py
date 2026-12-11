@@ -412,16 +412,9 @@ class MainWindow(QMainWindow):
             settings_btn.setEnabled(has_ini)
             settings_btn.clicked.connect(lambda _=False, m=mod: self._open_ini_settings(m))
 
-            remove_btn = QPushButton("Remove", row_widget)
-            remove_btn.setObjectName(f"modRemoveBtn_{mod.mod_id}")
-            remove_btn.setProperty("danger", True)
-            remove_btn.setMinimumHeight(30)
-            remove_btn.clicked.connect(lambda _=False, mid=mod.mod_id: self._remove_mod_by_id(mid))
-
             layout.addWidget(checkbox)
             layout.addWidget(label, 1)
             layout.addWidget(settings_btn)
-            layout.addWidget(remove_btn)
 
             row_widget.ensurePolished()
             layout.activate()

@@ -139,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Skip automatic first-run Setup Dialog on launch",
     )
-    args = parser.parse_args(argv)
+    args, _unknown = parser.parse_known_args(argv)
 
     app_root = args.app_root if args.app_root is not None else _default_app_root()
     instance_key = single_instance_key_for_root(args.app_root)

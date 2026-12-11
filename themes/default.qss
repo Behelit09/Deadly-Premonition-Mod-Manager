@@ -169,6 +169,23 @@ QComboBox:focus {
     border-color: #d94c56;
 }
 
+QLineEdit#steamLaunchEdit {
+    font-family: "Consolas", "Cascadia Mono", monospace;
+    color: #f3d5a5;
+    border: 1px dashed rgba(226, 185, 138, 135);
+}
+
+QLineEdit#steamLaunchEdit:hover {
+    background-color: rgba(44, 22, 27, 230);
+    border-color: #e2b98a;
+}
+
+QLabel#steamCopyHintLabel {
+    color: #d6c3b4;
+    font-size: 9pt;
+    font-weight: 400;
+}
+
 QCheckBox,
 QRadioButton {
     color: #f3eae4;

@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Literal
 
 import httpx
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QLinearGradient, QPainter, QPaintEvent, QPixmap, QShowEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QDialog,
     QFileDialog,
@@ -40,6 +42,23 @@ _ORIG_DETECT_GAME_DIR = game_detect.detect_game_dir
 detect_game_dir = _ORIG_DETECT_GAME_DIR
 
 _YORK_ART_NAME = "York_Character_Art-e1622018782835-327x1024.png"
+_STEAM_HINT_DEFAULT = "Click the box above to copy, then paste into Steam -> Properties -> Launch Options."
+
+
+def build_steam_launch_option(paths: AppPaths) -> str:
+    """Resolve the current Mod Manager executable path and return Steam's `%command%` launch option."""
+    if getattr(sys, "frozen", False):
+        exe_path = Path(sys.executable).resolve()
+    else:
+        direct_exe = paths.app_root / "DeadlyPremonitionModManager.exe"
+        dist_exe = paths.app_root / "dist" / "DeadlyPremonitionModManager" / "DeadlyPremonitionModManager.exe"
+        if direct_exe.is_file():
+            exe_path = direct_exe.resolve()
+        elif dist_exe.is_file():
+            exe_path = dist_exe.resolve()
+        else:
+            exe_path = direct_exe.resolve()
+    return f'"{exe_path}" %command%'
 
 
 class SetupDialog(QDialog):
@@ -67,6 +86,8 @@ class SetupDialog(QDialog):
         self.gameDirEdit = self.findChild(QLineEdit, "gameDirEdit")
         self.browseGameDirBtn = self.findChild(QPushButton, "browseGameDirBtn")
         self.autoDetectBtn = self.findChild(QPushButton, "autoDetectBtn")
+        self.steamLaunchEdit = self.findChild(QLineEdit, "steamLaunchEdit")
+        self.steamCopyHintLabel = self.findChild(QLabel, "steamCopyHintLabel")
         self.asiStatusLabel = self.findChild(QLabel, "asiStatusLabel")
         self.installAsiBtn = self.findChild(QPushButton, "installAsiBtn")
         self.patchStatusLabel = self.findChild(QLabel, "patchStatusLabel")
@@ -82,6 +103,10 @@ class SetupDialog(QDialog):
         self.applyGraphicsBtn = self.findChild(QPushButton, "applyGraphicsBtn")
         self.restoreGameBtn = self.findChild(QPushButton, "restoreGameBtn")
         self.closeBtn = self.findChild(QPushButton, "closeBtn")
+
+        self._steam_hint_timer = QTimer(self)
+        self._steam_hint_timer.setSingleShot(True)
+        self._steam_hint_timer.timeout.connect(self._reset_steam_copy_hint)
 
         self._populate_from_config()
         self._connect_signals()
@@ -113,6 +138,10 @@ class SetupDialog(QDialog):
     def _populate_from_config(self) -> None:
         if self.gameDirEdit is not None:
             self.gameDirEdit.setText(self.cfg.game_dir)
+        if self.steamLaunchEdit is not None:
+            self.steamLaunchEdit.setText(build_steam_launch_option(self.paths))
+        if self.steamCopyHintLabel is not None:
+            self.steamCopyHintLabel.setText(_STEAM_HINT_DEFAULT)
         if self.apiVulkanRadio is not None and self.apiDx9Radio is not None:
             if self.cfg.graphics_api == "vulkan":
                 self.apiVulkanRadio.setChecked(True)
@@ -130,6 +159,8 @@ class SetupDialog(QDialog):
             self.browseGameDirBtn.clicked.connect(self._on_browse_game_dir)
         if self.autoDetectBtn is not None:
             self.autoDetectBtn.clicked.connect(self._on_auto_detect)
+        if self.steamLaunchEdit is not None:
+            self.steamLaunchEdit.installEventFilter(self)
         if self.installAsiBtn is not None:
             self.installAsiBtn.clicked.connect(self._on_install_asi)
         if self.applyPatchBtn is not None:
@@ -150,6 +181,33 @@ class SetupDialog(QDialog):
             self.restoreGameBtn.clicked.connect(self._on_restore_game)
         if self.closeBtn is not None:
             self.closeBtn.clicked.connect(self.accept)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if (
+            watched is self.steamLaunchEdit
+            and event.type() == QEvent.Type.MouseButtonRelease
+            and getattr(event, "button", lambda: None)() == Qt.MouseButton.LeftButton
+        ):
+            self._copy_steam_launch_option()
+        return super().eventFilter(watched, event)
+
+    def _copy_steam_launch_option(self) -> None:
+        if self.steamLaunchEdit is None:
+            return
+        cmd = self.steamLaunchEdit.text().strip()
+        if not cmd:
+            return
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(cmd)
+        self.steamLaunchEdit.selectAll()
+        if self.steamCopyHintLabel is not None:
+            self.steamCopyHintLabel.setText("Copied to clipboard! Paste into Steam Launch Options.")
+            self._steam_hint_timer.start(2500)
+
+    def _reset_steam_copy_hint(self) -> None:
+        if self.steamCopyHintLabel is not None:
+            self.steamCopyHintLabel.setText(_STEAM_HINT_DEFAULT)
 
     def _current_game_dir(self) -> Path | None:
         text = self.gameDirEdit.text().strip() if self.gameDirEdit is not None else self.cfg.game_dir

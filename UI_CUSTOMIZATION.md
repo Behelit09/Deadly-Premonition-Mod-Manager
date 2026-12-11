@@ -123,6 +123,8 @@ Every `objectName` listed below must remain present inside its `.ui` file so the
 | `gameDirEdit` | `QLineEdit` | Game folder path input (`DP.exe`) |
 | `browseGameDirBtn` | `QPushButton` | Browse for game folder |
 | `autoDetectBtn` | `QPushButton` | Auto-detect Steam/GOG game folder |
+| `steamLaunchEdit` | `QLineEdit` | Click-to-copy Steam Launch Options command (`%command%`) |
+| `steamCopyHintLabel` | `QLabel` | Copy status / instruction hint below `steamLaunchEdit` |
 | `asiStatusLabel` | `QLabel` | Ultimate ASI Loader status text |
 | `installAsiBtn` | `QPushButton` | Download and install `winmm.dll` |
 | `patchStatusLabel` | `QLabel` | 4GB LAA patch status text |
