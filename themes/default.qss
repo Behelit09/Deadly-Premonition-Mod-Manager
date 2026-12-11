@@ -129,11 +129,31 @@ QLabel#saveStatusLabel {
 
 QListWidget,
 QTableWidget,
-QScrollArea {
+QScrollArea,
+QPlainTextEdit {
     background-color: rgba(20, 12, 15, 155);
     color: #f3eae4;
     border: 1px solid rgba(215, 178, 148, 60);
     border-radius: 7px;
+}
+
+QPlainTextEdit#logOutputView {
+    background-color: rgba(12, 7, 9, 232);
+    border: 1px solid rgba(180, 56, 64, 125);
+    font-family: "Consolas", "Cascadia Mono", monospace;
+    font-size: 9.5pt;
+    padding: 6px;
+}
+
+QLabel#procStatusLabel {
+    color: #f3d5a5;
+    font-weight: 600;
+}
+
+QLabel#loadedStackLabel {
+    color: #d6c3b4;
+    font-size: 9pt;
+    font-weight: 400;
 }
 
 QListWidget::item {

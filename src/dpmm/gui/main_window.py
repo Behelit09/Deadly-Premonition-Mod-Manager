@@ -37,6 +37,7 @@ from dpmm.core.deployer import (
 from dpmm.core.github_client import DEFAULT_CATALOG_URL, CatalogEntry
 from dpmm.core.graphics_stack import install_default_zachfix, launch_game, safe_asset_filename
 from dpmm.gui.ini_dialog import IniSettingsDialog
+from dpmm.gui.log_dialog import LogDialog
 from dpmm.gui.save_dialog import SaveManagerDialog
 from dpmm.gui.save_watcher import SaveBackupWatcher
 from dpmm.gui.setup_dialog import SetupDialog
@@ -80,6 +81,7 @@ class MainWindow(QMainWindow):
         self._gh = gh
         self._first_show_handled = False
         self._catalog_loaded = False
+        self._log_dialog: LogDialog | None = None
 
         bg_path = _resolve_background_path(self.paths)
         self._bg_source = QPixmap(str(bg_path)) if bg_path is not None else QPixmap()
@@ -98,6 +100,7 @@ class MainWindow(QMainWindow):
         self.sidebarWidget = self.findChild(QWidget, "sidebarWidget")
         self.navMyModsBtn = self.findChild(QPushButton, "navMyModsBtn")
         self.navBrowseModsBtn = self.findChild(QPushButton, "navBrowseModsBtn")
+        self.openLogBtn = self.findChild(QPushButton, "openLogBtn")
         self.openSetupBtn = self.findChild(QPushButton, "openSetupBtn")
         self.openSaveManagerBtn = self.findChild(QPushButton, "openSaveManagerBtn")
 
@@ -138,6 +141,9 @@ class MainWindow(QMainWindow):
         self._set_status(f"Auto-backed up save: {backup_id}")
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self._log_dialog is not None:
+            self._log_dialog.stop_monitoring()
+            self._log_dialog.close()
         self.save_watcher.stop()
         super().closeEvent(event)
 
@@ -234,6 +240,8 @@ class MainWindow(QMainWindow):
             self.navMyModsBtn.clicked.connect(self._show_my_mods_page)
         if self.navBrowseModsBtn is not None:
             self.navBrowseModsBtn.clicked.connect(self._show_browse_mods_page)
+        if self.openLogBtn is not None:
+            self.openLogBtn.clicked.connect(self.open_log_dialog)
         if self.openSetupBtn is not None:
             self.openSetupBtn.clicked.connect(self.open_setup_dialog)
         if self.openSaveManagerBtn is not None:
@@ -295,7 +303,27 @@ class MainWindow(QMainWindow):
             if any(m.mod_id.casefold() == "zachfix" and m.enabled for m in self.cfg.mods):
                 self._ensure_zachfix_dirs()
         self._configure_save_watcher()
+        if self._log_dialog is not None:
+            new_gdir = Path(self.cfg.game_dir) if game_detect.validate_game_dir(self.cfg.game_dir) else None
+            self._log_dialog.set_game_dir(new_gdir)
         self._refresh_mods_list()
+
+    def open_log_dialog(self, *, enable_dbwin: bool = True) -> LogDialog:
+        if self._log_dialog is None:
+            self._log_dialog = LogDialog(
+                self.paths,
+                self.cfg,
+                enable_dbwin=enable_dbwin,
+                parent=self,
+            )
+        else:
+            gdir = Path(self.cfg.game_dir) if game_detect.validate_game_dir(self.cfg.game_dir) else None
+            self._log_dialog.set_game_dir(gdir)
+        self._log_dialog.show()
+        self._log_dialog.raise_()
+        self._log_dialog.activateWindow()
+        self._log_dialog.poll_now()
+        return self._log_dialog
 
     def open_save_manager(self) -> None:
         gdir = Path(self.cfg.game_dir) if self.cfg.game_dir.strip() else None
@@ -624,6 +652,12 @@ class MainWindow(QMainWindow):
                 api=self.cfg.graphics_api,
                 reshade_enabled=self.cfg.reshade_enabled,
             )
+            if self._log_dialog is not None:
+                self._log_dialog.append_manager_event(
+                    f"Launched DP.exe (API={self.cfg.graphics_api}, ReShade={self.cfg.reshade_enabled}).",
+                    source="Manager",
+                    severity="INFO",
+                )
             self._set_status("Launched DP.exe.")
         except (FileNotFoundError, OSError) as exc:
             QMessageBox.warning(self, "Launch Failed", str(exc))

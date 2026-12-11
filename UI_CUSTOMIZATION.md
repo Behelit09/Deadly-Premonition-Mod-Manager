@@ -17,6 +17,7 @@ By default, `launch_designer.bat` opens `ui/main_window.ui` in `pyside6-designer
 
 ```bat
 launch_designer.bat ui\setup_dialog.ui
+launch_designer.bat ui\log_dialog.ui
 launch_designer.bat ui\ini_settings_dialog.ui
 launch_designer.bat ui\save_manager_dialog.ui
 ```
@@ -24,6 +25,7 @@ launch_designer.bat ui\save_manager_dialog.ui
 Available built-in `.ui` files:
 - `ui/main_window.ui` — Main window, sidebar navigation, **My Mods**, and **Browse Mods**
 - `ui/setup_dialog.ui` — Setup Dialog (game folder, ASI Loader, 4GB patch, ReShade, ZachFix, Graphics API)
+- `ui/log_dialog.ui` — Live Game Log & Debug Monitor Dialog
 - `ui/ini_settings_dialog.ui` — Mod INI Settings Dialog
 - `ui/save_manager_dialog.ui` — Save Backup Manager Dialog
 
@@ -33,6 +35,7 @@ Available built-in `.ui` files:
 3. Choose **File -> Save As...** and save the file into `ui_override/` with the **exact same filename**:
    - `ui_override/main_window.ui`
    - `ui_override/setup_dialog.ui`
+   - `ui_override/log_dialog.ui`
    - `ui_override/ini_settings_dialog.ui`
    - `ui_override/save_manager_dialog.ui`
 4. Keep every required `objectName` from the reference tables below and keep each widget's Qt class compatible (for example, keep buttons as `QPushButton` and labels as `QLabel`).
@@ -97,6 +100,7 @@ Every `objectName` listed below must remain present inside its `.ui` file so the
 | `sidebarWidget` | `QWidget` | Left navigation sidebar container |
 | `navMyModsBtn` | `QPushButton` | Switch to **My Mods** page |
 | `navBrowseModsBtn` | `QPushButton` | Switch to **Browse Mods** page |
+| `openLogBtn` | `QPushButton` | Open the Live Game Log & Debug Monitor |
 | `openSetupBtn` | `QPushButton` | Open the Setup Dialog |
 | `openSaveManagerBtn` | `QPushButton` | Open the Save Backup Manager Dialog |
 | `pageStack` | `QStackedWidget` | Container switching between pages |
@@ -165,3 +169,23 @@ Every `objectName` listed below must remain present inside its `.ui` file so the
 | `restoreBackupBtn` | `QPushButton` | Restore the selected backup |
 | `deleteBackupBtn` | `QPushButton` | Delete the selected backup |
 | `closeBtn` | `QPushButton` | Close the Save Backup Manager Dialog |
+
+### `ui/log_dialog.ui`
+
+| `objectName` | Widget Class | Purpose |
+|---|---|---|
+| `logDialog` | `QDialog` | Root Live Game Log & Debug Monitor dialog |
+| `procStatusLabel` | `QLabel` | Live `DP.exe` running state, CPU, and 32-bit memory telemetry |
+| `loadedStackLabel` | `QLabel` | Active threads and detected loaded hooks/DLLs |
+| `sourceFilterCombo` | `QComboBox` | Filter log lines by source category |
+| `searchFilterEdit` | `QLineEdit` | Filter log lines by substring |
+| `errorsOnlyCheck` | `QCheckBox` | Show warnings and errors only |
+| `autoScrollCheck` | `QCheckBox` | Keep log view scrolled to newest entry |
+| `logOutputView` | `QPlainTextEdit` | Color-highlighted live log console |
+| `pauseLogBtn` | `QPushButton` | Pause or resume live log polling |
+| `clearLogBtn` | `QPushButton` | Clear displayed log lines |
+| `copyLogBtn` | `QPushButton` | Copy displayed log lines to clipboard |
+| `exportLogBtn` | `QPushButton` | Save log output to a `.log` file |
+| `openLogsFolderBtn` | `QPushButton` | Open game or `CrashLogs` folder |
+| `logCountLabel` | `QLabel` | Visible / total buffered line counter |
+| `closeBtn` | `QPushButton` | Close the Live Game Log dialog |

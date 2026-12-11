@@ -101,6 +101,13 @@
         </spacer>
        </item>
        <item>
+        <widget class="QPushButton" name="openLogBtn">
+         <property name="text">
+          <string>Log</string>
+         </property>
+        </widget>
+       </item>
+       <item>
         <widget class="QPushButton" name="openSetupBtn">
          <property name="text">
           <string>Setup</string>

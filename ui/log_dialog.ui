@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>logDialog</class>
+ <widget class="QDialog" name="logDialog">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1040</width>
+    <height>650</height>
+   </rect>
+  </property>
+  <property name="minimumSize">
+   <size>
+    <width>920</width>
+    <height>560</height>
+   </size>
+  </property>
+  <property name="windowTitle">
+   <string>Live Game Log — Deadly Premonition Mod Manager</string>
+  </property>
+  <layout class="QVBoxLayout" name="logRootLayout">
+   <property name="spacing">
+    <number>10</number>
+   </property>
+   <property name="leftMargin">
+    <number>14</number>
+   </property>
+   <property name="topMargin">
+    <number>14</number>
+   </property>
+   <property name="rightMargin">
+    <number>14</number>
+   </property>
+   <property name="bottomMargin">
+    <number>14</number>
+   </property>
+   <item>
+    <widget class="QGroupBox" name="telemetryGroup">
+     <property name="title">
+      <string>Live Game Debug Telemetry</string>
+     </property>
+     <layout class="QVBoxLayout" name="telemetryLayout">
+      <property name="spacing">
+       <number>4</number>
+      </property>
+      <item>
+       <widget class="QLabel" name="procStatusLabel">
+        <property name="text">
+         <string>Waiting for DP.exe...</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="loadedStackLabel">
+        <property name="text">
+         <string>Loaded hooks/mods: —</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="logToolbarLayout">
+     <property name="spacing">
+      <number>8</number>
+     </property>
+     <item>
+      <widget class="QComboBox" name="sourceFilterCombo">
+       <item>
+        <property name="text">
+         <string>All Sources</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Game Debug Output</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>DXVK (d3d9)</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>ReShade</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Crash / ASI Logs</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Manager / Process</string>
+        </property>
+       </item>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLineEdit" name="searchFilterEdit">
+       <property name="placeholderText">
+        <string>Filter log lines...</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QCheckBox" name="errorsOnlyCheck">
+       <property name="text">
+        <string>Warnings / Errors only</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QCheckBox" name="autoScrollCheck">
+       <property name="text">
+        <string>Auto-scroll</string>
+       </property>
+       <property name="checked">
+        <bool>true</bool>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QPlainTextEdit" name="logOutputView">
+     <property name="readOnly">
+      <bool>true</bool>
+     </property>
+     <property name="lineWrapMode">
+      <enum>QPlainTextEdit::LineWrapMode::NoWrap</enum>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="logFooterLayout">
+     <property name="spacing">
+      <number>8</number>
+     </property>
+     <item>
+      <widget class="QPushButton" name="pauseLogBtn">
+       <property name="text">
+        <string>Pause</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="clearLogBtn">
+       <property name="text">
+        <string>Clear</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="copyLogBtn">
+       <property name="text">
+        <string>Copy All</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="exportLogBtn">
+       <property name="text">
+        <string>Save Log...</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="openLogsFolderBtn">
+       <property name="text">
+        <string>Open Game Folder</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="logFooterSpacer">
+       <property name="orientation">
+        <enum>Qt::Orientation::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>40</width>
+         <height>20</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QLabel" name="logCountLabel">
+       <property name="text">
+        <string>0 lines</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="closeBtn">
+       <property name="text">
+        <string>Close</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

@@ -1166,6 +1166,87 @@ def test_beta054_remove_button_position_steam_launch_copy_and_command_args(
             guard.release()
 
 
+def test_beta056_sidebar_log_button_and_live_log_dialog(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PySide6.QtWidgets import QVBoxLayout
+    from dpmm.core.live_log import Win32DebugStringListener
+
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    (gdir / "scripts" / "CrashLogs").mkdir(parents=True)
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+    dxvk_log = gdir / "DP_d3d9.log"
+    dxvk_log.write_text("info: DXVK booted\nwarn: OpenVR missing\n", encoding="utf-8")
+    rs_log = gdir / "ReShade.log"
+    rs_log.write_text("ERROR | Shader compile failure\n", encoding="utf-8")
+
+    cfg = ManagerConfig(game_dir=str(gdir), first_run_completed=True)
+    win = MainWindow(paths, cfg=cfg)
+    qtbot.addWidget(win)
+    win.show()
+
+    # openLogBtn must sit directly above openSetupBtn in sidebarLayout
+    sidebar_layout = win.findChild(QVBoxLayout, "sidebarLayout")
+    assert sidebar_layout is not None
+    btn_names = [
+        sidebar_layout.itemAt(i).widget().objectName()
+        for i in range(sidebar_layout.count())
+        if sidebar_layout.itemAt(i).widget() is not None
+    ]
+    assert btn_names.index("openLogBtn") == btn_names.index("openSetupBtn") - 1
+
+    monkeypatch.setattr(Win32DebugStringListener, "start", lambda self: False)
+    win.openLogBtn.click()
+    dlg = win._log_dialog
+    assert dlg is not None and dlg.isVisible()
+    assert "DXVK booted" in dlg.logOutputView.toPlainText()
+    assert "Shader compile failure" in dlg.logOutputView.toPlainText()
+
+    # Live append while open
+    with dxvk_log.open("a", encoding="utf-8") as fh:
+        fh.write("info: Swapchain created\n")
+    dlg.poll_now()
+    assert "Swapchain created" in dlg.logOutputView.toPlainText()
+
+    # Errors-only filter hides plain INFO lines
+    dlg.errorsOnlyCheck.setChecked(True)
+    filtered_text = dlg.logOutputView.toPlainText()
+    assert "OpenVR missing" in filtered_text
+    assert "Shader compile failure" in filtered_text
+    assert "Swapchain created" not in filtered_text
+    dlg.errorsOnlyCheck.setChecked(False)
+
+    # Search filter and Copy All
+    dlg.searchFilterEdit.setText("Swapchain")
+    assert "Swapchain created" in dlg.logOutputView.toPlainText()
+    assert "Shader compile failure" not in dlg.logOutputView.toPlainText()
+    dlg.copyLogBtn.click()
+    assert "Swapchain created" in QApplication.clipboard().text()
+    dlg.searchFilterEdit.clear()
+
+    # Pause / Clear / Save Log / Close cleanly
+    dlg.pauseLogBtn.click()
+    assert dlg.pauseLogBtn.text() == "Resume"
+    with dxvk_log.open("a", encoding="utf-8") as fh:
+        fh.write("info: While paused\n")
+    dlg.poll_now()
+    assert "While paused" not in dlg.logOutputView.toPlainText()
+
+    dlg.pauseLogBtn.click()
+    assert dlg.pauseLogBtn.text() == "Pause"
+    assert "While paused" in dlg.logOutputView.toPlainText()
+
+    out_log = tmp_path / "exported.log"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **kw: (str(out_log), ""))
+    dlg.exportLogBtn.click()
+    assert "While paused" in out_log.read_text(encoding="utf-8")
+
+    dlg.clearLogBtn.click()
+    assert dlg.logOutputView.toPlainText() == ""
+    win.close()
+
+
 
 
 
