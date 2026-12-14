@@ -31,6 +31,7 @@ EXPECTED_UI_OBJECT_NAMES: dict[str, list[str]] = {
         "importModBtn",
         "moveUpBtn",
         "moveDownBtn",
+        "checkUpdatesBtn",
         "removeModBtn",
         "restoreVanillaBtn",
         "launchGameBtn",
@@ -97,6 +98,17 @@ EXPECTED_UI_OBJECT_NAMES: dict[str, list[str]] = {
         "openLogsFolderBtn",
         "logCountLabel",
         "closeBtn",
+    ],
+    "setup_mod_dialog.ui": [
+        "setupModDialog",
+        "localModeRadio",
+        "localPathEdit",
+        "browseLocalBtn",
+        "githubModeRadio",
+        "githubUrlEdit",
+        "githubHintLabel",
+        "installModBtn",
+        "cancelBtn",
     ],
 }
 

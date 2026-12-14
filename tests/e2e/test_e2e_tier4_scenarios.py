@@ -452,7 +452,17 @@ def test_e2e_t4_03_multi_format_import_conflict_order_and_restore_vanilla(
     restore_btn = win.findChild(QPushButton, "restoreVanillaBtn")
     assert all([import_btn, mods_list, banner, move_up, move_down, restore_btn])
 
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QDialog
+
     for _ in range(3):
+        def _drive_local_setup_mod() -> None:
+            for w in QApplication.topLevelWidgets():
+                if isinstance(w, QDialog) and w.isVisible() and w.objectName() == "setupModDialog":
+                    w.findChild(QPushButton, "browseLocalBtn").click()
+                    w.findChild(QPushButton, "installModBtn").click()
+
+        QTimer.singleShot(20, _drive_local_setup_mod)
         import_btn.click()
     assert mods_list.count() == 3
 

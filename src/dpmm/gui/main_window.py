@@ -34,13 +34,19 @@ from dpmm.core.deployer import (
     restore_vanilla,
     uninstall_mod,
 )
-from dpmm.core.github_client import DEFAULT_CATALOG_URL, CatalogEntry
+from dpmm.core.github_client import DEFAULT_CATALOG_URL, CatalogEntry, ReleaseInfo
 from dpmm.core.graphics_stack import install_default_zachfix, launch_game, safe_asset_filename
+from dpmm.core.mod_installer import (
+    check_mod_updates,
+    make_unique_mod_id,
+    update_installed_mod,
+)
 from dpmm.gui.ini_dialog import IniSettingsDialog
 from dpmm.gui.log_dialog import LogDialog
 from dpmm.gui.save_dialog import SaveManagerDialog
 from dpmm.gui.save_watcher import SaveBackupWatcher
 from dpmm.gui.setup_dialog import SetupDialog
+from dpmm.gui.setup_mod_dialog import SetupModDialog
 from dpmm.gui.ui_loader import (
     apply_app_icon,
     center_on_screen,
@@ -82,6 +88,7 @@ class MainWindow(QMainWindow):
         self._first_show_handled = False
         self._catalog_loaded = False
         self._log_dialog: LogDialog | None = None
+        self._available_updates: dict[str, tuple[str, ReleaseInfo]] = {}
 
         bg_path = _resolve_background_path(self.paths)
         self._bg_source = QPixmap(str(bg_path)) if bg_path is not None else QPixmap()
@@ -112,6 +119,7 @@ class MainWindow(QMainWindow):
         self.importModBtn = self.findChild(QPushButton, "importModBtn")
         self.moveUpBtn = self.findChild(QPushButton, "moveUpBtn")
         self.moveDownBtn = self.findChild(QPushButton, "moveDownBtn")
+        self.checkUpdatesBtn = self.findChild(QPushButton, "checkUpdatesBtn")
         self.removeModBtn = self.findChild(QPushButton, "removeModBtn")
         self.restoreVanillaBtn = self.findChild(QPushButton, "restoreVanillaBtn")
         self.launchGameBtn = self.findChild(QPushButton, "launchGameBtn")
@@ -253,6 +261,8 @@ class MainWindow(QMainWindow):
             self.moveUpBtn.clicked.connect(self._on_move_up)
         if self.moveDownBtn is not None:
             self.moveDownBtn.clicked.connect(self._on_move_down)
+        if self.checkUpdatesBtn is not None:
+            self.checkUpdatesBtn.clicked.connect(self._on_check_updates)
         if self.removeModBtn is not None:
             self.removeModBtn.clicked.connect(self._on_remove_selected_mod)
         if self.modsListWidget is not None:
@@ -442,6 +452,15 @@ class MainWindow(QMainWindow):
 
             layout.addWidget(checkbox)
             layout.addWidget(label, 1)
+            if mod.mod_id in self._available_updates:
+                _, latest_rel = self._available_updates[mod.mod_id]
+                update_btn = QPushButton("Update", row_widget)
+                update_btn.setObjectName(f"modUpdateBtn_{mod.mod_id}")
+                update_btn.setProperty("updateAvailable", True)
+                update_btn.setToolTip(f"Update from {mod.version or 'current'} to {latest_rel.tag_name}")
+                update_btn.setMinimumHeight(30)
+                update_btn.clicked.connect(lambda _=False, mid=mod.mod_id: self._on_update_mod(mid))
+                layout.addWidget(update_btn)
             layout.addWidget(settings_btn)
 
             row_widget.ensurePolished()
@@ -492,56 +511,90 @@ class MainWindow(QMainWindow):
         dlg.exec()
 
     def _make_unique_mod_id(self, archive_path: Path) -> str:
-        stem = archive_path.name[:-7] if archive_path.name.lower().endswith(".tar.gz") else archive_path.stem
-        base = _MOD_ID_CLEAN_RE.sub("_", stem).strip("._-") or "mod"
-        existing_ids = {m.mod_id.casefold() for m in self.cfg.mods}
-        candidate = base
-        counter = 2
-        while candidate.casefold() in existing_ids:
-            candidate = f"{base}_{counter}"
-            counter += 1
-        return candidate
+        return make_unique_mod_id(archive_path.name, self.cfg.mods)
 
     def _on_import_mod(self) -> None:
-        selected, _ = QFileDialog.getOpenFileName(
-            self,
-            "Import Mod Archive",
-            str(self.paths.mods_source_dir),
-            "Mod Archives (*.zip *.7z *.tar.gz *.tgz *.rar);;All Files (*)",
-        )
-        if not selected:
+        dlg = SetupModDialog(self.paths, self.cfg, gh=self._gh, parent=self)
+        if dlg.exec() != SetupModDialog.DialogCode.Accepted or dlg.installed_mod_entry is None:
             return
 
-        archive_path = Path(selected)
-        mod_id = self._make_unique_mod_id(archive_path)
-        try:
-            res = import_archive(archive_path, mod_id, self.paths)
-        except (SecurityError, ValueError, FileNotFoundError, RuntimeError, OSError) as exc:
-            QMessageBox.warning(self, "Import Failed", str(exc))
-            return
-
-        next_order = (max((m.order for m in self.cfg.mods), default=-1) + 1) if self.cfg.mods else 0
-        self.cfg.mods.append(
-            ModEntry(
-                mod_id=res.mod_id,
-                name=res.name,
-                enabled=True,
-                order=next_order,
-                source=f"archive:{archive_path.name}",
-                files=list(res.files),
-            )
-        )
-        save_config(self.paths.config_file, self.cfg)
+        entry = dlg.installed_mod_entry
+        self._available_updates.pop(entry.mod_id, None)
         deploy_failed = False
         if game_detect.validate_game_dir(self.cfg.game_dir):
             try:
                 deploy_mods(self.cfg, self.paths)
+                if entry.mod_id.casefold() == "zachfix":
+                    self._ensure_zachfix_dirs()
             except (OSError, ValueError) as exc:
                 deploy_failed = True
                 QMessageBox.warning(self, "Deploy Failed", str(exc))
-        self._refresh_mods_list(select_mod_id=res.mod_id)
+
+        self._refresh_mods_list(select_mod_id=entry.mod_id)
         if not deploy_failed:
-            self._set_status(f"Imported mod '{res.name}'.")
+            ver = f" ({entry.version})" if entry.version else ""
+            self._set_status(f"Installed mod '{entry.name}{ver}'.")
+
+    def _on_check_updates(self) -> None:
+        client, owns = self._get_gh_client()
+        try:
+            updates, errors = check_mod_updates(self.cfg, self.paths, client)
+        finally:
+            if owns:
+                client.close()
+
+        self._available_updates = updates
+        self._refresh_mods_list()
+
+        if updates:
+            summary_lines = [
+                f"- {next((m.name for m in self.cfg.mods if m.mod_id == mid), mid)}: "
+                f"{next((m.version or 'unknown' for m in self.cfg.mods if m.mod_id == mid), 'unknown')} -> {rel.tag_name}"
+                for mid, (_, rel) in updates.items()
+            ]
+            if errors:
+                summary_lines.append("")
+                summary_lines.extend(errors)
+            self._set_status(f"Found {len(updates)} mod update(s).")
+            QMessageBox.information(
+                self,
+                "Mod Updates Available",
+                f"Updates available ({len(updates)}):\n\n" + "\n".join(summary_lines),
+            )
+        elif errors:
+            self._set_status("Update check failed for some mods.")
+            QMessageBox.warning(self, "Update Check Failed", "\n".join(errors))
+        else:
+            has_gh_mods = any(
+                m.source.casefold().startswith(("github:", "catalog:")) or m.mod_id.casefold() == "zachfix"
+                for m in self.cfg.mods
+            )
+            msg = (
+                "All GitHub mods are up to date."
+                if has_gh_mods
+                else "No GitHub-sourced mods are installed to check."
+            )
+            self._set_status(msg)
+            QMessageBox.information(self, "Check Updates", msg)
+
+    def _on_update_mod(self, mod_id: str) -> None:
+        update_info = self._available_updates.get(mod_id)
+        if update_info is None:
+            return
+        repo, rel = update_info
+        client, owns = self._get_gh_client()
+        try:
+            updated = update_installed_mod(mod_id, repo, rel, self.cfg, self.paths, client)
+        except (OSError, ValueError, RuntimeError, SecurityError, httpx.HTTPError, httpx.InvalidURL) as exc:
+            QMessageBox.warning(self, "Update Failed", str(exc))
+            return
+        finally:
+            if owns:
+                client.close()
+
+        self._available_updates.pop(mod_id, None)
+        self._refresh_mods_list(select_mod_id=mod_id)
+        self._set_status(f"Updated '{updated.name}' to {rel.tag_name}.")
 
     def _move_selected_mod(self, delta: int) -> None:
         if self.modsListWidget is None:
@@ -607,6 +660,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Remove Failed", str(exc))
             return
 
+        self._available_updates.pop(mod_id, None)
         self._refresh_mods_list(select_mod_id=next_select)
         self._set_status(f"Removed '{target.name}'.")
 

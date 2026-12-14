@@ -79,7 +79,8 @@ QPushButton:disabled {
 
 QPushButton#launchGameBtn,
 QPushButton#saveIniBtn,
-QPushButton#applyGraphicsBtn {
+QPushButton#applyGraphicsBtn,
+QPushButton#installModBtn {
     background-color: rgba(150, 26, 36, 240);
     border-color: #df525c;
     font-weight: 600;
@@ -87,8 +88,21 @@ QPushButton#applyGraphicsBtn {
 
 QPushButton#launchGameBtn:hover,
 QPushButton#saveIniBtn:hover,
-QPushButton#applyGraphicsBtn:hover {
+QPushButton#applyGraphicsBtn:hover,
+QPushButton#installModBtn:hover {
     background-color: rgba(182, 34, 46, 245);
+}
+
+QPushButton[updateAvailable="true"] {
+    background-color: rgba(34, 96, 62, 232);
+    border-color: #54bd80;
+    color: #e9fff1;
+    font-weight: 600;
+}
+
+QPushButton[updateAvailable="true"]:hover {
+    background-color: rgba(46, 128, 82, 245);
+    border-color: #72de9e;
 }
 
 QPushButton#restoreGameBtn,

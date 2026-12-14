@@ -17,6 +17,7 @@ By default, `launch_designer.bat` opens `ui/main_window.ui` in `pyside6-designer
 
 ```bat
 launch_designer.bat ui\setup_dialog.ui
+launch_designer.bat ui\setup_mod_dialog.ui
 launch_designer.bat ui\log_dialog.ui
 launch_designer.bat ui\ini_settings_dialog.ui
 launch_designer.bat ui\save_manager_dialog.ui
@@ -25,6 +26,7 @@ launch_designer.bat ui\save_manager_dialog.ui
 Available built-in `.ui` files:
 - `ui/main_window.ui` — Main window, sidebar navigation, **My Mods**, and **Browse Mods**
 - `ui/setup_dialog.ui` — Setup Dialog (game folder, ASI Loader, 4GB patch, ReShade, ZachFix, Graphics API)
+- `ui/setup_mod_dialog.ui` — Setup Mod Dialog (install from local archive or GitHub Releases URL)
 - `ui/log_dialog.ui` — Live Game Log & Debug Monitor Dialog
 - `ui/ini_settings_dialog.ui` — Mod INI Settings Dialog
 - `ui/save_manager_dialog.ui` — Save Backup Manager Dialog
@@ -35,6 +37,7 @@ Available built-in `.ui` files:
 3. Choose **File -> Save As...** and save the file into `ui_override/` with the **exact same filename**:
    - `ui_override/main_window.ui`
    - `ui_override/setup_dialog.ui`
+   - `ui_override/setup_mod_dialog.ui`
    - `ui_override/log_dialog.ui`
    - `ui_override/ini_settings_dialog.ui`
    - `ui_override/save_manager_dialog.ui`
@@ -107,9 +110,10 @@ Every `objectName` listed below must remain present inside its `.ui` file so the
 | `myModsPage` | `QWidget` | **My Mods** page container |
 | `browseModsPage` | `QWidget` | **Browse Mods** page container |
 | `modsListWidget` | `QListWidget` | Installed mods list with load order |
-| `importModBtn` | `QPushButton` | Import a mod archive |
+| `importModBtn` | `QPushButton` | Open **Setup Mod** dialog (local archive or GitHub Releases) |
 | `moveUpBtn` | `QPushButton` | Move selected mod up in load order |
 | `moveDownBtn` | `QPushButton` | Move selected mod down in load order |
+| `checkUpdatesBtn` | `QPushButton` | Check installed GitHub mods for newer Releases |
 | `removeModBtn` | `QPushButton` | Remove selected mod from manager and game folder |
 | `restoreVanillaBtn` | `QPushButton` | Undeploy mods and restore vanilla backups |
 | `launchGameBtn` | `QPushButton` | Launch `DP.exe` with active mods and API env |
@@ -189,3 +193,17 @@ Every `objectName` listed below must remain present inside its `.ui` file so the
 | `openLogsFolderBtn` | `QPushButton` | Open game or `CrashLogs` folder |
 | `logCountLabel` | `QLabel` | Visible / total buffered line counter |
 | `closeBtn` | `QPushButton` | Close the Live Game Log dialog |
+
+### `ui/setup_mod_dialog.ui`
+
+| `objectName` | Widget Class | Purpose |
+|---|---|---|
+| `setupModDialog` | `QDialog` | Root Setup Mod dialog window |
+| `localModeRadio` | `QRadioButton` | Select installation from a local mod archive |
+| `localPathEdit` | `QLineEdit` | Selected local archive file path |
+| `browseLocalBtn` | `QPushButton` | Browse for local mod archive |
+| `githubModeRadio` | `QRadioButton` | Select installation from a GitHub Releases URL |
+| `githubUrlEdit` | `QLineEdit` | GitHub repository or release tag URL input |
+| `githubHintLabel` | `QLabel` | Explanation text for GitHub Releases installation |
+| `installModBtn` | `QPushButton` | Install mod using the selected option |
+| `cancelBtn` | `QPushButton` | Cancel and close the Setup Mod dialog |

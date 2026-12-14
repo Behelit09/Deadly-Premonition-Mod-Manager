@@ -25,6 +25,8 @@ DEFAULT_CATALOG_URL = (
 
 _REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_ARCHIVE_SUFFIXES = (".zip", ".7z", ".tar.gz", ".tgz", ".rar")
+_LEADING_VER_INT_RE = re.compile(r"^\d+")
 _CACHE_LOCKS_GUARD = threading.Lock()
 _CACHE_LOCKS: dict[str, threading.RLock] = {}
 _DOWNLOAD_LOCKS_GUARD = threading.Lock()
@@ -138,6 +140,103 @@ def _validate_repo(repo: str) -> tuple[str, str]:
         raise ValueError(f"Invalid GitHub repository identifier: {repo!r}")
     owner, name = cleaned.split("/", 1)
     return owner, name
+
+
+def parse_github_repo_input(raw: str) -> tuple[str, str | None]:
+    """Parse a GitHub URL or 'owner/repo' string into ('owner/repo', optional_tag)."""
+    text = raw.strip()
+    if not text:
+        raise ValueError("Please enter a GitHub repository URL or owner/repo.")
+
+    tag: str | None = None
+    if "://" in text or text.lower().startswith("github.com/"):
+        normalized_url = text if "://" in text else f"https://{text}"
+        parsed = urlparse(normalized_url)
+        host = (parsed.hostname or "").casefold()
+        if host not in ("github.com", "www.github.com"):
+            raise ValueError(f"Unsupported host {host!r}; expected github.com.")
+        parts = [p for p in parsed.path.split("/") if p]
+        if len(parts) < 2:
+            raise ValueError(f"Incomplete GitHub repository URL: {raw!r}")
+        owner = parts[0]
+        repo_name = parts[1][:-4] if parts[1].lower().endswith(".git") else parts[1]
+        if len(parts) >= 5 and parts[2].lower() == "releases" and parts[3].lower() == "tag":
+            tag = parts[4].strip() or None
+        repo_str = f"{owner}/{repo_name}"
+    else:
+        cleaned = text[:-4] if text.lower().endswith(".git") else text
+        repo_str = cleaned.strip("/")
+
+    owner, name = _validate_repo(repo_str)
+    if tag is not None and ("/" in tag or "\\" in tag or ".." in tag or "\x00" in tag):
+        raise ValueError(f"Invalid release tag in URL: {tag!r}")
+    return f"{owner}/{name}", tag
+
+
+def pick_release_archive(assets: list[ReleaseAsset]) -> ReleaseAsset:
+    """Choose the best 32-bit-compatible mod archive from GitHub release assets."""
+    archives = [
+        a for a in assets if a.name.lower().endswith(_ARCHIVE_SUFFIXES)
+    ]
+    if not archives:
+        raise RuntimeError("No supported archive asset (.zip, .7z, .tar.gz, .rar) found in release.")
+
+    win32 = [
+        a
+        for a in archives
+        if "x64" not in a.name.lower() and "win64" not in a.name.lower()
+    ]
+    pool = win32 or archives
+    for ext in (".zip", ".7z", ".tar.gz", ".tgz", ".rar"):
+        for asset in pool:
+            if asset.name.lower().endswith(ext):
+                return asset
+    return pool[0]
+
+
+def _parse_version_tuple(raw: str) -> tuple[tuple[int, ...], bool] | None:
+    cleaned = raw.strip().lstrip("vV")
+    if not cleaned or not cleaned[0].isdigit():
+        return None
+    head, sep, tail = cleaned.partition("-")
+    nums: list[int] = []
+    for part in head.split("."):
+        m = _LEADING_VER_INT_RE.match(part)
+        if not m:
+            break
+        nums.append(int(m.group(0)))
+    if not nums:
+        return None
+    is_prerelease = bool(sep and tail)
+    return tuple(nums), is_prerelease
+
+
+def is_newer_version(current_version: str, latest_tag: str) -> bool:
+    """Return True if *latest_tag* represents a newer version than *current_version*."""
+    cur = current_version.strip().lstrip("vV")
+    lat = latest_tag.strip().lstrip("vV")
+    if not lat:
+        return False
+    if not cur:
+        return True
+    if cur.casefold() == lat.casefold():
+        return False
+
+    cur_parsed = _parse_version_tuple(current_version)
+    lat_parsed = _parse_version_tuple(latest_tag)
+    if cur_parsed is not None and lat_parsed is not None:
+        cur_nums, cur_pre = cur_parsed
+        lat_nums, lat_pre = lat_parsed
+        max_len = max(len(cur_nums), len(lat_nums))
+        c_pad = cur_nums + (0,) * (max_len - len(cur_nums))
+        l_pad = lat_nums + (0,) * (max_len - len(lat_nums))
+        if c_pad != l_pad:
+            return l_pad > c_pad
+        if cur_pre != lat_pre:
+            return cur_pre and not lat_pre
+        return cur.casefold() != lat.casefold()
+
+    return True
 
 
 def _atomic_write_json(path: Path, payload: Any) -> None:
@@ -311,7 +410,10 @@ class GitHubClient:
     def __exit__(self, *args: object) -> None:
         self.close()
 
-    def _release_cache_path(self, owner: str, name: str) -> Path:
+    def _release_cache_path(self, owner: str, name: str, tag: str | None = None) -> Path:
+        if tag:
+            safe_tag = _SAFE_FILENAME_RE.sub("_", tag).strip("._") or "tag"
+            return self.cache_dir / "releases" / f"{owner}__{name}__{safe_tag}.json"
         return self.cache_dir / "releases" / f"{owner}__{name}.json"
 
     def _catalog_cache_path(self, url: str) -> Path:
@@ -364,14 +466,17 @@ class GitHubClient:
             except (OSError, json.JSONDecodeError, ValueError, TypeError):
                 return None, None, False
 
-    def get_latest_release(self, repo: str) -> ReleaseInfo:
-        owner, name = _validate_repo(repo)
-        cache_file = self._release_cache_path(owner, name)
+    def _fetch_release_endpoint(
+        self,
+        url: str,
+        cache_file: Path,
+        *,
+        force_refresh: bool = False,
+    ) -> ReleaseInfo:
         cached_info, cached_etag, is_fresh = self._read_cached_release(cache_file)
-        if cached_info is not None and is_fresh:
+        if cached_info is not None and is_fresh and not force_refresh:
             return cached_info
 
-        url = f"https://api.github.com/repos/{owner}/{name}/releases/latest"
         headers = {"Accept": "application/vnd.github+json"}
         if cached_etag:
             headers["If-None-Match"] = cached_etag
@@ -391,9 +496,26 @@ class GitHubClient:
             )
             return info
         except (httpx.HTTPError, ValueError, json.JSONDecodeError, TypeError):
-            if cached_info is not None:
+            if cached_info is not None and not force_refresh:
                 return cached_info
             raise
+
+    def get_latest_release(self, repo: str, *, force_refresh: bool = False) -> ReleaseInfo:
+        owner, name = _validate_repo(repo)
+        cache_file = self._release_cache_path(owner, name)
+        url = f"https://api.github.com/repos/{owner}/{name}/releases/latest"
+        return self._fetch_release_endpoint(url, cache_file, force_refresh=force_refresh)
+
+    def get_release_by_tag(
+        self, repo: str, tag: str, *, force_refresh: bool = False
+    ) -> ReleaseInfo:
+        owner, name = _validate_repo(repo)
+        cleaned_tag = tag.strip()
+        if not cleaned_tag or "/" in cleaned_tag or "\\" in cleaned_tag or ".." in cleaned_tag:
+            raise ValueError(f"Invalid GitHub release tag: {tag!r}")
+        cache_file = self._release_cache_path(owner, name, tag=cleaned_tag)
+        url = f"https://api.github.com/repos/{owner}/{name}/releases/tags/{cleaned_tag}"
+        return self._fetch_release_endpoint(url, cache_file, force_refresh=force_refresh)
 
     def download_asset(self, url: str, dest: Path) -> Path:
         dest_path = Path(dest)

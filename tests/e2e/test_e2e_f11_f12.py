@@ -387,6 +387,17 @@ def test_e2e_f11_t1_04_import_archive_and_restore_vanilla(
     win.show()
     qapp.processEvents()
 
+    def _drive_setup_mod_local() -> None:
+        from PySide6.QtWidgets import QApplication, QDialog, QPushButton
+
+        for w in QApplication.topLevelWidgets():
+            if isinstance(w, QDialog) and w.isVisible() and w.objectName() == "setupModDialog":
+                w.findChild(QPushButton, "browseLocalBtn").click()
+                w.findChild(QPushButton, "installModBtn").click()
+
+    from PySide6.QtCore import QTimer
+
+    QTimer.singleShot(20, _drive_setup_mod_local)
     import_btn = _find_widget(win, "importModBtn")
     qtbot.mouseClick(import_btn, Qt.MouseButton.LeftButton)
     qapp.processEvents()
@@ -639,6 +650,18 @@ def test_e2e_f11_t2_04_import_malicious_zip_slip_archive(
     win.show()
     qapp.processEvents()
 
+    def _drive_setup_mod_evil() -> None:
+        from PySide6.QtWidgets import QApplication, QDialog, QPushButton
+
+        for w in QApplication.topLevelWidgets():
+            if isinstance(w, QDialog) and w.isVisible() and w.objectName() == "setupModDialog":
+                w.findChild(QPushButton, "browseLocalBtn").click()
+                w.findChild(QPushButton, "installModBtn").click()
+                w.reject()
+
+    from PySide6.QtCore import QTimer
+
+    QTimer.singleShot(20, _drive_setup_mod_evil)
     qtbot.mouseClick(_find_widget(win, "importModBtn"), Qt.MouseButton.LeftButton)
     qapp.processEvents()
 

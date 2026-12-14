@@ -600,9 +600,31 @@ def _build_ui_xmls() -> dict[str, str]:
 </ui>
 """
 
+    setup_mod_dialog_ui = """<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>setupModDialog</class>
+ <widget class="QDialog" name="setupModDialog">
+  <property name="windowTitle"><string>Setup Mod</string></property>
+  <layout class="QVBoxLayout" name="setupModLayout">
+   <item><widget class="QRadioButton" name="localModeRadio"><property name="text"><string>Local</string></property><property name="checked"><bool>true</bool></property></widget></item>
+   <item><widget class="QLineEdit" name="localPathEdit"/></item>
+   <item><widget class="QPushButton" name="browseLocalBtn"><property name="text"><string>Browse...</string></property></widget></item>
+   <item><widget class="QRadioButton" name="githubModeRadio"><property name="text"><string>GitHub</string></property></widget></item>
+   <item><widget class="QLineEdit" name="githubUrlEdit"/></item>
+   <item><widget class="QLabel" name="githubHintLabel"><property name="text"><string/></property></widget></item>
+   <item><widget class="QPushButton" name="installModBtn"><property name="text"><string>Install Mod</string></property></widget></item>
+   <item><widget class="QPushButton" name="cancelBtn"><property name="text"><string>Cancel</string></property></widget></item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
+"""
+
     return {
         "main_window.ui": main_window_ui,
         "setup_dialog.ui": setup_dialog_ui,
+        "setup_mod_dialog.ui": setup_mod_dialog_ui,
         "ini_settings_dialog.ui": ini_settings_dialog_ui,
         "save_manager_dialog.ui": save_manager_dialog_ui,
     }

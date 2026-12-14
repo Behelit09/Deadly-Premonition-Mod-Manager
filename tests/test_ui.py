@@ -216,6 +216,17 @@ def test_main_window_import_rejects_zip_slip(
     warnings: list[str] = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *a: warnings.append(str(a)))
 
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QDialog
+
+    def _drive_setup_mod_reject_evil() -> None:
+        for w in QApplication.topLevelWidgets():
+            if isinstance(w, QDialog) and w.isVisible() and w.objectName() == "setupModDialog":
+                w.findChild(QPushButton, "browseLocalBtn").click()
+                w.findChild(QPushButton, "installModBtn").click()
+                w.reject()
+
+    QTimer.singleShot(20, _drive_setup_mod_reject_evil)
     win.importModBtn.click()
     assert warnings
     assert cfg.mods == []
@@ -1109,6 +1120,7 @@ def test_beta054_remove_button_position_steam_launch_copy_and_command_args(
         "importModBtn",
         "moveUpBtn",
         "moveDownBtn",
+        "checkUpdatesBtn",
         "removeModBtn",
         "restoreVanillaBtn",
         "launchGameBtn",
@@ -1245,6 +1257,110 @@ def test_beta056_sidebar_log_button_and_live_log_dialog(
     dlg.clearLogBtn.click()
     assert dlg.logOutputView.toPlainText() == ""
     win.close()
+
+
+def test_beta057_setup_mod_dialog_github_install_check_updates_and_row_update(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QDialog, QHBoxLayout
+
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+
+    state = {"tag": "v1.0.0"}
+    v1_zip = _make_zip_bytes(
+        {
+            "scripts/NiceMod.asi": b"NICE_V1",
+            "scripts/NiceMod.ini": b"[Main]\nVal=1\n",
+        }
+    )
+    v2_zip = _make_zip_bytes(
+        {
+            "scripts/NiceMod.asi": b"NICE_V2",
+            "scripts/NiceMod.ini": b"[Main]\nVal=1\n",
+        }
+    )
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("/repos/tester/NiceMod/releases/latest"):
+            tag = state["tag"]
+            dl = f"https://dl.test/nice_{tag}.zip"
+            return httpx.Response(
+                200,
+                json={"tag_name": tag, "assets": [{"name": f"NiceMod-{tag}.zip", "browser_download_url": dl}]},
+            )
+        if url == "https://dl.test/nice_v1.0.0.zip":
+            return httpx.Response(200, content=v1_zip)
+        if url == "https://dl.test/nice_v2.0.0.zip":
+            return httpx.Response(200, content=v2_zip)
+        return httpx.Response(404)
+
+    gh = GitHubClient(paths.cache_dir, client=httpx.Client(transport=httpx.MockTransport(_handler)))
+    cfg = ManagerConfig(game_dir=str(gdir), first_run_completed=True)
+    win = MainWindow(paths, cfg=cfg, gh=gh)
+    qtbot.addWidget(win)
+    win.show()
+
+    assert win.importModBtn.text() == "Setup Mod"
+    assert win.checkUpdatesBtn is not None and win.checkUpdatesBtn.text() == "Check Updates"
+
+    def _drive_github_install() -> None:
+        for w in QApplication.topLevelWidgets():
+            if isinstance(w, QDialog) and w.isVisible() and w.objectName() == "setupModDialog":
+                gh_radio = w.findChild(QRadioButton, "githubModeRadio")
+                url_edit = w.findChild(QLineEdit, "githubUrlEdit")
+                inst_btn = w.findChild(QPushButton, "installModBtn")
+                assert gh_radio is not None and url_edit is not None and inst_btn is not None
+                gh_radio.setChecked(True)
+                url_edit.setText("https://github.com/tester/NiceMod/releases")
+                inst_btn.click()
+
+    QTimer.singleShot(20, _drive_github_install)
+    win.importModBtn.click()
+
+    assert len(cfg.mods) == 1
+    mod_id = cfg.mods[0].mod_id
+    assert cfg.mods[0].version == "v1.0.0"
+    assert cfg.mods[0].source == "github:tester/NiceMod"
+    assert (gdir / "scripts" / "NiceMod.asi").read_bytes() == b"NICE_V1"
+    assert win.findChild(QPushButton, f"modUpdateBtn_{mod_id}") is None
+
+    # Check Updates when newer tag exists on GitHub -> Update button appears immediately left of Settings
+    state["tag"] = "v2.0.0"
+    info_msgs: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda _p, _t, txt, *a: (info_msgs.append(txt), QMessageBox.StandardButton.Ok)[1],
+    )
+    win.checkUpdatesBtn.click()
+    assert any("v2.0.0" in m for m in info_msgs)
+
+    row_widget = win.modsListWidget.itemWidget(win.modsListWidget.item(0))
+    row_layout = row_widget.layout()
+    assert isinstance(row_layout, QHBoxLayout)
+    row_names = [
+        row_layout.itemAt(i).widget().objectName()
+        for i in range(row_layout.count())
+        if row_layout.itemAt(i).widget() is not None
+    ]
+    upd_idx = row_names.index(f"modUpdateBtn_{mod_id}")
+    set_idx = row_names.index(f"modSettingsBtn_{mod_id}")
+    assert upd_idx == set_idx - 1
+
+    update_btn = win.findChild(QPushButton, f"modUpdateBtn_{mod_id}")
+    assert update_btn is not None
+    update_btn.click()
+
+    assert cfg.mods[0].version == "v2.0.0"
+    assert (gdir / "scripts" / "NiceMod.asi").read_bytes() == b"NICE_V2"
+    active_row = win.modsListWidget.itemWidget(win.modsListWidget.item(0))
+    assert active_row is not None and active_row.findChild(QPushButton, f"modUpdateBtn_{mod_id}") is None
+    assert "v2.0.0" in win.statusLabel.text()
 
 
 
