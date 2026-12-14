@@ -1311,11 +1311,32 @@ def test_beta057_setup_mod_dialog_github_install_check_updates_and_row_update(
     def _drive_github_install() -> None:
         for w in QApplication.topLevelWidgets():
             if isinstance(w, QDialog) and w.isVisible() and w.objectName() == "setupModDialog":
+                local_radio = w.findChild(QRadioButton, "localModeRadio")
+                local_edit = w.findChild(QLineEdit, "localPathEdit")
+                browse_btn = w.findChild(QPushButton, "browseLocalBtn")
                 gh_radio = w.findChild(QRadioButton, "githubModeRadio")
                 url_edit = w.findChild(QLineEdit, "githubUrlEdit")
                 inst_btn = w.findChild(QPushButton, "installModBtn")
-                assert gh_radio is not None and url_edit is not None and inst_btn is not None
+                assert (
+                    local_radio is not None
+                    and local_edit is not None
+                    and browse_btn is not None
+                    and gh_radio is not None
+                    and url_edit is not None
+                    and inst_btn is not None
+                )
+                assert local_radio.isChecked() and not gh_radio.isChecked()
+                assert local_edit.isEnabled() and browse_btn.isEnabled() and not url_edit.isEnabled()
+
                 gh_radio.setChecked(True)
+                assert gh_radio.isChecked() and not local_radio.isChecked()
+                assert not local_edit.isEnabled() and not browse_btn.isEnabled() and url_edit.isEnabled()
+
+                local_radio.setChecked(True)
+                assert local_radio.isChecked() and not gh_radio.isChecked()
+
+                gh_radio.setChecked(True)
+                assert gh_radio.isChecked() and not local_radio.isChecked()
                 url_edit.setText("https://github.com/tester/NiceMod/releases")
                 inst_btn.click()
 

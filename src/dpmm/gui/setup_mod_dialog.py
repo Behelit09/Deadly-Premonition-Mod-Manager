@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QDialog,
     QFileDialog,
     QLabel,
@@ -53,6 +54,14 @@ class SetupModDialog(QDialog):
         self.githubHintLabel = self.findChild(QLabel, "githubHintLabel")
         self.installModBtn = self.findChild(QPushButton, "installModBtn")
         self.cancelBtn = self.findChild(QPushButton, "cancelBtn")
+
+        # Keep both radio buttons mutually exclusive even though they live in separate QGroupBoxes.
+        self._mode_group = QButtonGroup(self)
+        self._mode_group.setExclusive(True)
+        if self.localModeRadio is not None:
+            self._mode_group.addButton(self.localModeRadio)
+        if self.githubModeRadio is not None:
+            self._mode_group.addButton(self.githubModeRadio)
 
         self._connect_signals()
         self._sync_mode_state()
