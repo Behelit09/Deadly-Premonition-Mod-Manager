@@ -831,6 +831,11 @@ class MainWindow(QMainWindow):
                 deploy_mods(self.cfg, self.paths)
             self._refresh_mods_list(select_mod_id=mod_entry.mod_id)
             self._set_status(f"Installed '{mod_entry.name}'.")
+            QMessageBox.information(
+                self,
+                "Installed",
+                f"'{mod_entry.name}' has been installed.",
+            )
         except (OSError, ValueError, RuntimeError, SecurityError, httpx.HTTPError, httpx.InvalidURL) as exc:
             QMessageBox.warning(self, "Install Failed", str(exc))
         finally:

@@ -462,11 +462,18 @@ def test_main_entrypoint_and_browse_install_restore_vanilla(
     win = MainWindow(paths, cfg=cfg, gh=gh)
     qtbot.addWidget(win)
 
+    installed_popups: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda _p, title, txt, *a: (installed_popups.append((title, txt)), QMessageBox.StandardButton.Ok)[1],
+    )
     win.navBrowseModsBtn.click()
     assert win.catalogListWidget.count() == 1
     install_btn = win.findChild(QPushButton, "installCatalogBtn_zachfix")
     assert install_btn is not None
     install_btn.click()
+    assert installed_popups == [("Installed", "'ZachFix' has been installed.")]
 
     assert (gdir / "ZachFix.ini").read_text(encoding="utf-8") == "[Display]\nHeight=720\n"
     assert win.modsListWidget.count() == 1
@@ -638,6 +645,12 @@ def test_main_window_install_catalog_entry_query_url_and_blocks_unsafe_filenames
     qtbot.addWidget(win)
 
     # 1) download_url with query params resolves clean filename "cool_mod.zip"
+    installed_popups: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda _p, title, txt, *a: (installed_popups.append((title, txt)), QMessageBox.StandardButton.Ok)[1],
+    )
     good_entry = CatalogEntry(
         id="cool_mod",
         name="Cool Mod",
@@ -646,6 +659,7 @@ def test_main_window_install_catalog_entry_query_url_and_blocks_unsafe_filenames
         download_url="https://cdn.example.test/cool_mod.zip?token=abc123",
     )
     win._install_catalog_entry(good_entry)
+    assert installed_popups == [("Installed", "'Cool Mod' has been installed.")]
     assert (paths.cache_dir / "catalog_downloads" / "cool_mod.zip").is_file()
     assert (gdir / "scripts" / "CoolMod.asi").read_bytes() == b"COOL"
 
@@ -1385,7 +1399,7 @@ def test_beta057_setup_mod_dialog_github_install_check_updates_and_row_update(
 
 
 def test_beta058_gist_catalog_force_refresh_and_repo_update_tracking(
-    qtbot, tmp_path: Path
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from dpmm.core.github_client import DEFAULT_CATALOG_URL
 
@@ -1459,10 +1473,17 @@ def test_beta058_gist_catalog_force_refresh_and_repo_update_tracking(
     win.refreshCatalogBtn.click()
     assert win.catalogListWidget.count() == 2
 
+    installed_popups: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda _p, title, txt, *a: (installed_popups.append((title, txt)), QMessageBox.StandardButton.Ok)[1],
+    )
     install_btn = win.findChild(QPushButton, "installCatalogBtn_MapFix")
     assert install_btn is not None
     install_btn.click()
 
+    assert installed_popups == [("Installed", "'DeadlyPremonition-MapFix' has been installed.")]
     assert len(cfg.mods) == 1
     assert cfg.mods[0].source == "github:Behelit09/Deadly-Premonition-The-Director-s-Cut-MapFix"
     assert (gdir / "scripts" / "MapFix.asi").read_bytes() == b"MAPFIX"
