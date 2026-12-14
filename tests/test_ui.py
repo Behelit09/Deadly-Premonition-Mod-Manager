@@ -1384,6 +1384,86 @@ def test_beta057_setup_mod_dialog_github_install_check_updates_and_row_update(
     assert "v2.0.0" in win.statusLabel.text()
 
 
+def test_beta058_gist_catalog_force_refresh_and_repo_update_tracking(
+    qtbot, tmp_path: Path
+) -> None:
+    from dpmm.core.github_client import DEFAULT_CATALOG_URL
 
+    assert (
+        DEFAULT_CATALOG_URL
+        == "https://gist.githubusercontent.com/Behelit09/741fd93b2f79ce0337320af24b9a427c/raw/DPModList.json"
+    )
 
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+
+    mapfix_zip = _make_zip_bytes({"scripts/MapFix.asi": b"MAPFIX"})
+    state = {"include_second": False}
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == DEFAULT_CATALOG_URL:
+            items = [
+                {
+                    "id": "MapFix",
+                    "name": "DeadlyPremonition-MapFix",
+                    "repo": "Behelit09/Deadly-Premonition-The-Director-s-Cut-MapFix",
+                    "version": "0.4.0",
+                    "description": "Map fix",
+                }
+            ]
+            if state["include_second"]:
+                items.append(
+                    {
+                        "id": "DeadlyPremonition-FreeCam",
+                        "name": "DeadlyPremonition-FreeCam",
+                        "repo": "Behelit09/DeadlyPremonition-FreeCam",
+                        "version": "1.2.4",
+                        "description": "FreeCam",
+                    }
+                )
+            return httpx.Response(200, json=items)
+        if url.endswith("/repos/Behelit09/Deadly-Premonition-The-Director-s-Cut-MapFix/releases/latest"):
+            return httpx.Response(
+                200,
+                json={
+                    "tag_name": "0.4.0",
+                    "assets": [
+                        {
+                            "name": "MapFix-0.4.0.zip",
+                            "browser_download_url": "https://dl.test/mapfix.zip",
+                        }
+                    ],
+                },
+            )
+        if url == "https://dl.test/mapfix.zip":
+            return httpx.Response(200, content=mapfix_zip)
+        return httpx.Response(404)
+
+    gh = GitHubClient(
+        paths.cache_dir,
+        client=httpx.Client(transport=httpx.MockTransport(_handler)),
+        cache_ttl_seconds=3600.0,
+    )
+    cfg = ManagerConfig(game_dir=str(gdir), first_run_completed=True)
+    win = MainWindow(paths, cfg=cfg, gh=gh)
+    qtbot.addWidget(win)
+
+    win.navBrowseModsBtn.click()
+    assert win.catalogListWidget.count() == 1
+
+    # Simulate Gist edit while cache TTL has not expired -> Refresh Catalog bypasses fresh cache
+    state["include_second"] = True
+    win.refreshCatalogBtn.click()
+    assert win.catalogListWidget.count() == 2
+
+    install_btn = win.findChild(QPushButton, "installCatalogBtn_MapFix")
+    assert install_btn is not None
+    install_btn.click()
+
+    assert len(cfg.mods) == 1
+    assert cfg.mods[0].source == "github:Behelit09/Deadly-Premonition-The-Director-s-Cut-MapFix"
+    assert (gdir / "scripts" / "MapFix.asi").read_bytes() == b"MAPFIX"
 

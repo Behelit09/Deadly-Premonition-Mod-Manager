@@ -19,8 +19,8 @@ from urllib.parse import urlparse
 import httpx
 
 DEFAULT_CATALOG_URL = (
-    "https://raw.githubusercontent.com/Behelit09/"
-    "Deadly-Premonition-Mod-Manager/main/assets/catalog.json"
+    "https://gist.githubusercontent.com/Behelit09/"
+    "741fd93b2f79ce0337320af24b9a427c/raw/DPModList.json"
 )
 
 _REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -563,6 +563,8 @@ class GitHubClient:
         self,
         repo_url_or_raw: str = DEFAULT_CATALOG_URL,
         fallback_path: Path | None = None,
+        *,
+        force_refresh: bool = False,
     ) -> list[CatalogEntry]:
         raw_target = repo_url_or_raw.strip()
         if raw_target.lower().startswith(("http://", "https://")):
@@ -573,7 +575,7 @@ class GitHubClient:
 
         cache_file = self._catalog_cache_path(url)
         cached_entries, cached_etag, is_fresh = self._read_cached_catalog(cache_file)
-        if cached_entries is not None and is_fresh:
+        if cached_entries is not None and is_fresh and not force_refresh:
             return cached_entries
 
         headers: dict[str, str] = {}

@@ -274,7 +274,9 @@ class MainWindow(QMainWindow):
         if self.overwriteConflictsBtn is not None:
             self.overwriteConflictsBtn.clicked.connect(self._on_overwrite_conflicts)
         if self.refreshCatalogBtn is not None:
-            self.refreshCatalogBtn.clicked.connect(self._refresh_catalog)
+            self.refreshCatalogBtn.clicked.connect(
+                lambda _=False: self._refresh_catalog(force_refresh=True)
+            )
 
     def _set_status(self, message: str) -> None:
         if self.statusLabel is not None:
@@ -716,7 +718,7 @@ class MainWindow(QMainWindow):
         except (FileNotFoundError, OSError) as exc:
             QMessageBox.warning(self, "Launch Failed", str(exc))
 
-    def _refresh_catalog(self) -> None:
+    def _refresh_catalog(self, force_refresh: bool = False) -> None:
         if self.catalogListWidget is None:
             return
         client, owns = self._get_gh_client()
@@ -724,6 +726,7 @@ class MainWindow(QMainWindow):
             entries = client.fetch_catalog(
                 DEFAULT_CATALOG_URL,
                 fallback_path=self.paths.assets_dir / "catalog.json",
+                force_refresh=force_refresh,
             )
         except (OSError, ValueError, httpx.HTTPError, httpx.InvalidURL) as exc:
             QMessageBox.warning(self, "Catalog Error", str(exc))
@@ -774,8 +777,10 @@ class MainWindow(QMainWindow):
                     dl_url = entry.download_url
                     raw_filename = PurePosixPath(urlparse(dl_url).path).name or f"{entry.id}.zip"
                     version = entry.version
+                    source_tag = f"catalog:{entry.id}"
                 else:
-                    rel = client.get_latest_release(entry.repo)
+                    repo, _ = github_client.parse_github_repo_input(entry.repo)
+                    rel = client.get_latest_release(repo)
                     supported = [
                         a
                         for a in rel.assets
@@ -787,6 +792,7 @@ class MainWindow(QMainWindow):
                     dl_url = asset.browser_download_url
                     raw_filename = asset.name
                     version = rel.tag_name
+                    source_tag = f"github:{repo}"
 
                 filename = safe_asset_filename(raw_filename)
                 downloads_dir = self.paths.cache_dir / "catalog_downloads"
@@ -800,7 +806,7 @@ class MainWindow(QMainWindow):
                     existing.name = res.name
                     existing.enabled = True
                     existing.version = version
-                    existing.source = f"catalog:{entry.id}"
+                    existing.source = source_tag
                     existing.files = list(res.files)
                     mod_entry = existing
                 else:
@@ -815,7 +821,7 @@ class MainWindow(QMainWindow):
                         enabled=True,
                         order=next_order,
                         version=version,
-                        source=f"catalog:{entry.id}",
+                        source=source_tag,
                         files=list(res.files),
                     )
                     self.cfg.mods.append(mod_entry)
