@@ -321,6 +321,53 @@ def test_download_asset_cold_start_concurrent_mkdir_no_winerror5(tmp_path: Path)
             assert errors == [], f"{scenario} round {round_idx} errors: {errors!r}"
 
 
+def test_get_latest_release_falls_back_to_prerelease_on_404(tmp_path: Path) -> None:
+    def handler_prerelease(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("/releases/latest"):
+            return httpx.Response(404, json={"message": "Not Found"})
+        if url.endswith("/releases?per_page=10"):
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "tag_name": "v0.2.0-draft",
+                        "draft": True,
+                        "prerelease": False,
+                        "assets": [],
+                    },
+                    {
+                        "tag_name": "v0.1.0",
+                        "draft": False,
+                        "prerelease": True,
+                        "assets": [
+                            {
+                                "name": "CrashFix-v0.1.0.zip",
+                                "browser_download_url": "https://example.invalid/CrashFix-v0.1.0.zip",
+                            }
+                        ],
+                    },
+                ],
+            )
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(handler_prerelease)) as client:
+        gh = GitHubClient(tmp_path / "cache1", client=client)
+        rel = gh.get_latest_release("Behelit09/DeadlyPremonition-CrashFix")
+        assert rel.tag_name == "v0.1.0"
+        assert rel.assets[0].name == "CrashFix-v0.1.0.zip"
+
+    def handler_empty(request: httpx.Request) -> httpx.Response:
+        if str(request.url).endswith("/releases?per_page=10"):
+            return httpx.Response(200, json=[])
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    with httpx.Client(transport=httpx.MockTransport(handler_empty)) as client:
+        gh = GitHubClient(tmp_path / "cache2", client=client)
+        with pytest.raises(httpx.HTTPStatusError):
+            gh.get_latest_release("Behelit09/EmptyRepo")
+
+
 @pytest.mark.live_network
 def test_live_github_api_smoke(tmp_path: Path) -> None:
     with GitHubClient(tmp_path / "live_cache") as gh:

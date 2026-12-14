@@ -500,11 +500,43 @@ class GitHubClient:
                 return cached_info
             raise
 
+    def _fetch_latest_non_draft_release(
+        self, owner: str, name: str, cache_file: Path
+    ) -> ReleaseInfo | None:
+        url = f"https://api.github.com/repos/{owner}/{name}/releases?per_page=10"
+        try:
+            resp = self._client.get(url, headers={"Accept": "application/vnd.github+json"})
+            resp.raise_for_status()
+            items = resp.json()
+        except (httpx.HTTPError, ValueError, json.JSONDecodeError, TypeError):
+            return None
+        if not isinstance(items, list):
+            return None
+        for item in items:
+            if not isinstance(item, dict) or item.get("draft", False):
+                continue
+            try:
+                info = _parse_release_payload(item)
+            except ValueError:
+                continue
+            _atomic_write_json(cache_file, {"etag": "", "payload": item})
+            return info
+        return None
+
     def get_latest_release(self, repo: str, *, force_refresh: bool = False) -> ReleaseInfo:
         owner, name = _validate_repo(repo)
         cache_file = self._release_cache_path(owner, name)
         url = f"https://api.github.com/repos/{owner}/{name}/releases/latest"
-        return self._fetch_release_endpoint(url, cache_file, force_refresh=force_refresh)
+        try:
+            return self._fetch_release_endpoint(url, cache_file, force_refresh=force_refresh)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 404:
+                raise
+            # GitHub's /releases/latest excludes pre-releases; fall back to newest non-draft release.
+            fallback = self._fetch_latest_non_draft_release(owner, name, cache_file)
+            if fallback is not None:
+                return fallback
+            raise
 
     def get_release_by_tag(
         self, repo: str, tag: str, *, force_refresh: bool = False
