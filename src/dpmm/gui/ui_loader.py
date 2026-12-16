@@ -10,6 +10,7 @@ from PySide6.QtCore import QFile, QIODevice, QObject, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QIcon, QImage, QPainter, QPixmap
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QGraphicsBlurEffect,
     QGraphicsPixmapItem,
@@ -181,6 +182,13 @@ def load_ui(
             raise RuntimeError(
                 f"UI file {ui_path.name} missing required objectName(s): {', '.join(missing)}"
             )
+
+    # Smooth pixel scrolling instead of jarring item-by-item jumps on tall rows.
+    for view in widget.findChildren(QAbstractItemView):
+        view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        vbar = view.verticalScrollBar()
+        if vbar is not None and vbar.singleStep() < 16:
+            vbar.setSingleStep(16)
 
     return widget
 

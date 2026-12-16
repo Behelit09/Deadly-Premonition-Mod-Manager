@@ -1596,6 +1596,17 @@ def test_v070_reshade_options_button_enablement_and_dialog_install(
                 QTimer.singleShot(20, _drive_reshade_options)
             return
         try:
+            from PySide6.QtWidgets import QAbstractItemView
+
+            assert (
+                target.effectsListWidget.verticalScrollMode()
+                == QAbstractItemView.ScrollMode.ScrollPerPixel
+            )
+            assert target.effectsListWidget.verticalScrollBar().singleStep() >= 16
+            assert (
+                target.addonsListWidget.verticalScrollMode()
+                == QAbstractItemView.ScrollMode.ScrollPerPixel
+            )
             eff0 = target.findChild(QCheckBox, "effectCheck_00")
             eff1 = target.findChild(QCheckBox, "effectCheck_01")
             addon0 = target.findChild(QCheckBox, "addonCheck_00")
