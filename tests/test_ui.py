@@ -1578,25 +1578,160 @@ def test_v070_reshade_options_button_enablement_and_dialog_install(
         "information",
         lambda _p, title, txt, *a: (info_popups.append((title, txt)), QMessageBox.StandardButton.Ok)[1],
     )
+    errors: list[BaseException] = []
+    attempts = {"n": 0}
 
     def _drive_reshade_options() -> None:
-        for w in QApplication.topLevelWidgets():
-            if isinstance(w, QDialog) and w.isVisible() and w.objectName() == "reshadeOptionsDialog":
-                eff0 = w.findChild(QCheckBox, "effectCheck_00")
-                eff1 = w.findChild(QCheckBox, "effectCheck_01")
-                addon0 = w.findChild(QCheckBox, "addonCheck_00")
-                inst_btn = w.findChild(QPushButton, "installReshadeOptionsBtn")
-                assert eff0 is not None and eff1 is not None and addon0 is not None and inst_btn is not None
-                assert eff0.isChecked() and not eff1.isChecked() and not addon0.isChecked()
-                addon0.setChecked(True)
-                inst_btn.click()
+        attempts["n"] += 1
+        target = next(
+            (
+                w
+                for w in QApplication.topLevelWidgets()
+                if isinstance(w, QDialog) and w.isVisible() and w.objectName() == "reshadeOptionsDialog"
+            ),
+            None,
+        )
+        if target is None:
+            if attempts["n"] < 50:
+                QTimer.singleShot(20, _drive_reshade_options)
+            return
+        try:
+            eff0 = target.findChild(QCheckBox, "effectCheck_00")
+            eff1 = target.findChild(QCheckBox, "effectCheck_01")
+            addon0 = target.findChild(QCheckBox, "addonCheck_00")
+            inst_btn = target.findChild(QPushButton, "installReshadeOptionsBtn")
+            assert eff0 is not None and eff1 is not None and addon0 is not None and inst_btn is not None
+            assert eff0.isChecked() and not eff1.isChecked() and not addon0.isChecked()
+            addon0.setChecked(True)
+            inst_btn.click()
+        except BaseException as exc:
+            errors.append(exc)
+            target.reject()
 
     QTimer.singleShot(20, _drive_reshade_options)
     win.openReshadeOptionsBtn.click()
+    assert not errors
 
     assert (gdir / "reshade-shaders" / "Shaders" / "DisplayDepth.fx").read_bytes() == b"// dd"
     assert (gdir / "reshade-shaders" / "Textures" / "lut.png").read_bytes() == b"LUT"
     assert (gdir / "swapchain_override.addon32").read_bytes() == b"ADDON32_DATA"
     assert any(title == "ReShade Options Installed" for title, _ in info_popups)
+
+
+def test_v071_reshade_options_tristate_expand_pick_one_and_select_all(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtWidgets import QCheckBox, QDialog, QWidget
+    from dpmm.core.graphics_stack import install_reshade_to_game
+    from dpmm.core.reshade_options import ADDONS_INI_URL, EFFECT_PACKAGES_INI_URL
+
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+    (paths.mods_source_dir / "ReShade_Setup_6.8.0_Addon.exe").write_bytes(
+        _make_zip_bytes(
+            {
+                "ReShade32.dll": b"RS32",
+                "ReShade32.json": b'{"layer": {"name": "VK_LAYER_reshade"}}',
+            }
+        )
+    )
+    install_reshade_to_game(gdir, paths, "vulkan")
+
+    sweetfx_zip = _make_zip_bytes(
+        {
+            "SweetFX-master/Shaders/ReShade.fxh": b"// header",
+            "SweetFX-master/Shaders/CAS.fx": b"// cas",
+            "SweetFX-master/Shaders/SMAA.fx": b"// smaa",
+        }
+    )
+    eff_ini = (
+        "[00]\n"
+        "PackageName=SweetFX\n"
+        "PackageDescription=Classic shaders\n"
+        "DownloadUrl=https://dl.test/sweetfx.zip\n"
+        "EffectFiles=CAS.fx,SMAA.fx\n"
+    )
+    addons_ini = ""
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == EFFECT_PACKAGES_INI_URL:
+            return httpx.Response(200, text=eff_ini)
+        if url == ADDONS_INI_URL:
+            return httpx.Response(200, text="[99]\n")
+        if url == "https://dl.test/sweetfx.zip":
+            return httpx.Response(200, content=sweetfx_zip)
+        return httpx.Response(404)
+
+    gh = GitHubClient(paths.cache_dir, client=httpx.Client(transport=httpx.MockTransport(_handler)))
+    cfg = ManagerConfig(game_dir=str(gdir), graphics_api="vulkan", reshade_enabled=True, first_run_completed=True)
+    win = MainWindow(paths, cfg=cfg, gh=gh)
+    qtbot.addWidget(win)
+    win.show()
+
+    monkeypatch.setattr(QMessageBox, "information", lambda *a: QMessageBox.StandardButton.Ok)
+    errors: list[BaseException] = []
+    attempts = {"n": 0}
+
+    def _drive_tristate() -> None:
+        attempts["n"] += 1
+        target = next(
+            (
+                w
+                for w in QApplication.topLevelWidgets()
+                if isinstance(w, QDialog) and w.isVisible() and w.objectName() == "reshadeOptionsDialog"
+            ),
+            None,
+        )
+        if target is None:
+            if attempts["n"] < 50:
+                QTimer.singleShot(20, _drive_tristate)
+            return
+        try:
+            pkg_cb = target.findChild(QCheckBox, "effectCheck_00")
+            sub_box = target.findChild(QWidget, "effectsSubWidget_00")
+            fx0 = target.findChild(QCheckBox, "effectFileCheck_00_0")
+            fx1 = target.findChild(QCheckBox, "effectFileCheck_00_1")
+            inst_btn = target.findChild(QPushButton, "installReshadeOptionsBtn")
+            assert pkg_cb and sub_box and fx0 and fx1 and inst_btn
+            assert pkg_cb.checkState() == Qt.CheckState.Unchecked
+            assert not sub_box.isVisible()
+
+            # 1st click -> PartiallyChecked, expands author's effects list with none checked yet
+            pkg_cb.click()
+            assert pkg_cb.checkState() == Qt.CheckState.PartiallyChecked
+            assert sub_box.isVisible()
+            assert not fx0.isChecked() and not fx1.isChecked()
+
+            # 2nd click -> Checked (selects ALL effects)
+            pkg_cb.click()
+            assert pkg_cb.checkState() == Qt.CheckState.Checked
+            assert fx0.isChecked() and fx1.isChecked()
+
+            # 3rd click -> Unchecked (clears and collapses), then 1st click again and pick ONLY CAS.fx
+            pkg_cb.click()
+            assert pkg_cb.checkState() == Qt.CheckState.Unchecked
+            assert not sub_box.isVisible()
+
+            pkg_cb.click()
+            assert pkg_cb.checkState() == Qt.CheckState.PartiallyChecked
+            fx0.setChecked(True)  # CAS.fx only
+            assert not fx1.isChecked()
+            inst_btn.click()
+        except BaseException as exc:
+            errors.append(exc)
+            target.reject()
+
+    QTimer.singleShot(20, _drive_tristate)
+    win.openReshadeOptionsBtn.click()
+    assert not errors
+
+    assert (gdir / "reshade-shaders" / "Shaders" / "CAS.fx").is_file()
+    assert (gdir / "reshade-shaders" / "Shaders" / "ReShade.fxh").is_file()
+    assert not (gdir / "reshade-shaders" / "Shaders" / "SMAA.fx").exists()
+
 
 

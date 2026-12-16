@@ -46,6 +46,7 @@ class EffectPackage:
     enabled_by_default: bool = False
     required: bool = False
     deny_effect_files: tuple[str, ...] = ()
+    effect_files: tuple[str, ...] = ()
     repository_url: str = ""
 
 
@@ -105,6 +106,19 @@ def parse_effect_packages_ini(ini_text: str) -> list[EffectPackage]:
         deny = tuple(
             item.strip().casefold() for item in deny_raw.split(",") if item.strip()
         )
+        deny_set = set(deny)
+        eff_raw = _get_ci(sec, "EffectFiles")
+        seen_effects: set[str] = set()
+        eff_list: list[str] = []
+        for item in eff_raw.split(","):
+            cleaned = item.strip()
+            if not cleaned:
+                continue
+            cf = cleaned.casefold()
+            if cf in deny_set or cf in seen_effects:
+                continue
+            seen_effects.add(cf)
+            eff_list.append(cleaned)
         required = _parse_bool_flag(_get_ci(sec, "Required"))
         enabled = required or _parse_bool_flag(_get_ci(sec, "Enabled"))
         packages.append(
@@ -122,6 +136,7 @@ def parse_effect_packages_ini(ini_text: str) -> list[EffectPackage]:
                 enabled_by_default=enabled,
                 required=required,
                 deny_effect_files=deny,
+                effect_files=tuple(eff_list),
                 repository_url=_get_ci(sec, "RepositoryUrl").strip(),
             )
         )
@@ -225,10 +240,13 @@ def _extract_effect_package_zip(
     archive_path: Path,
     game_dir: Path,
     pkg: EffectPackage,
+    *,
+    allowed_effects: set[str] | None = None,
 ) -> tuple[int, int]:
     shaders_dest = _resolve_game_subpath(game_dir, pkg.install_path)
     textures_dest = _resolve_game_subpath(game_dir, pkg.texture_install_path)
     deny_set = set(pkg.deny_effect_files)
+    allowed_cf = {e.casefold() for e in allowed_effects} if allowed_effects is not None else None
     shaders_written = 0
     textures_written = 0
 
@@ -266,6 +284,12 @@ def _extract_effect_package_zip(
                     if sub_parts:
                         if base_cf in deny_set:
                             continue
+                        if (
+                            allowed_cf is not None
+                            and Path(base_cf).suffix == ".fx"
+                            and base_cf not in allowed_cf
+                        ):
+                            continue
                         dest_root = shaders_dest
                 elif "textures" in parts_cf:
                     idx = parts_cf.index("textures")
@@ -274,6 +298,12 @@ def _extract_effect_package_zip(
                         dest_root = textures_dest
                 elif Path(base_cf).suffix in _EFFECT_EXTS:
                     if base_cf in deny_set:
+                        continue
+                    if (
+                        allowed_cf is not None
+                        and Path(base_cf).suffix == ".fx"
+                        and base_cf not in allowed_cf
+                    ):
                         continue
                     dest_root = shaders_dest
                     sub_parts = parts
@@ -349,6 +379,8 @@ def install_reshade_packages_and_addons(
     gh: GitHubClient,
     packages: list[EffectPackage],
     addons: list[ReShadeAddon],
+    *,
+    selected_effects: dict[str, set[str]] | None = None,
 ) -> ReShadeInstallReport:
     """Download and install selected ReShade effect packages and 32-bit add-ons."""
     target_game = Path(game_dir)
@@ -363,7 +395,10 @@ def install_reshade_packages_and_addons(
     for pkg in packages:
         archive_path, _ = _download_cache_target(eff_cache_dir, pkg.key, pkg.download_url, ".zip")
         gh.download_asset(pkg.download_url, archive_path)
-        sh_count, tx_count = _extract_effect_package_zip(archive_path, target_game, pkg)
+        allowed = selected_effects.get(pkg.key) if selected_effects is not None else None
+        sh_count, tx_count = _extract_effect_package_zip(
+            archive_path, target_game, pkg, allowed_effects=allowed
+        )
         report.installed_packages.append(pkg.name)
         report.effect_files_count += sh_count
         report.texture_files_count += tx_count

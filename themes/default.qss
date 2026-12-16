@@ -247,6 +247,10 @@ QCheckBox::indicator:checked {
     image: url("__THEME_DIR__/check_checked.png");
 }
 
+QCheckBox::indicator:indeterminate {
+    image: url("__THEME_DIR__/check_indeterminate.png");
+}
+
 QRadioButton::indicator:unchecked {
     image: url("__THEME_DIR__/radio_unchecked.png");
 }

@@ -55,6 +55,7 @@ PackageDescription=SweetFX shaders
 InstallPath=.\\reshade-shaders\\Shaders
 TextureInstallPath=.\\reshade-shaders\\Textures
 DownloadUrl=https://example.test/sweetfx.zip
+EffectFiles=CAS.fx, SMAA.fx, Template.fx
 DenyEffectFiles=Template.fx, Unused.fx
 """
     pkgs = parse_effect_packages_ini(eff_ini)
@@ -63,6 +64,7 @@ DenyEffectFiles=Template.fx, Unused.fx
     assert pkgs[0].description == "Utility effects (100% safe)"
     assert pkgs[1].enabled_by_default is False
     assert pkgs[1].deny_effect_files == ("template.fx", "unused.fx")
+    assert pkgs[1].effect_files == ("CAS.fx", "SMAA.fx")
 
     addons_ini = """
 # [00]
@@ -160,6 +162,45 @@ DownloadUrl32=https://example.test/toggler.zip
 
         assert is_reshade_addon_capable(paths.mods_source_dir) is False
         report = install_reshade_packages_and_addons(gdir, paths, gh, pkgs, addons)
+
+        # Partial effect selection skips other .fx files while preserving .fxh headers and Textures
+        sweetfx_zip = _make_zip(
+            {
+                "SweetFX-master/Shaders/ReShade.fxh": b"// header",
+                "SweetFX-master/Shaders/CAS.fx": b"// cas",
+                "SweetFX-master/Shaders/SMAA.fx": b"// smaa",
+                "SweetFX-master/Textures/smaa_lut.png": b"LUT",
+            }
+        )
+        sweetfx_pkg = parse_effect_packages_ini(
+            "[01]\nPackageName=SweetFX\nDownloadUrl=https://example.test/sweetfx.zip\nEffectFiles=CAS.fx,SMAA.fx\n"
+        )[0]
+        paths_partial = AppPaths.from_root(tmp_path / "app2", res)
+        paths_partial.ensure_dirs()
+        gdir_partial = tmp_path / "game_partial"
+        gdir_partial.mkdir()
+        (gdir_partial / "DP.exe").write_bytes(b"MZ")
+
+        def partial_handler(request: httpx.Request) -> httpx.Response:
+            if str(request.url) == "https://example.test/sweetfx.zip":
+                return httpx.Response(200, content=sweetfx_zip)
+            return httpx.Response(404)
+
+        with httpx.Client(transport=httpx.MockTransport(partial_handler)) as c2:
+            gh2 = GitHubClient(paths_partial.cache_dir, client=c2)
+            p_report = install_reshade_packages_and_addons(
+                gdir_partial,
+                paths_partial,
+                gh2,
+                [sweetfx_pkg],
+                [],
+                selected_effects={"01": {"CAS.fx"}},
+            )
+        assert p_report.effect_files_count == 2  # ReShade.fxh + CAS.fx
+        assert (gdir_partial / "reshade-shaders" / "Shaders" / "CAS.fx").is_file()
+        assert (gdir_partial / "reshade-shaders" / "Shaders" / "ReShade.fxh").is_file()
+        assert not (gdir_partial / "reshade-shaders" / "Shaders" / "SMAA.fx").exists()
+        assert (gdir_partial / "reshade-shaders" / "Textures" / "smaa_lut.png").is_file()
 
     assert report.effect_files_count == 1
     assert report.texture_files_count == 1
