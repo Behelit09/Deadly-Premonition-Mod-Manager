@@ -80,7 +80,8 @@ QPushButton:disabled {
 QPushButton#launchGameBtn,
 QPushButton#saveIniBtn,
 QPushButton#applyGraphicsBtn,
-QPushButton#installModBtn {
+QPushButton#installModBtn,
+QPushButton#installReshadeOptionsBtn {
     background-color: rgba(150, 26, 36, 240);
     border-color: #df525c;
     font-weight: 600;
@@ -89,7 +90,8 @@ QPushButton#installModBtn {
 QPushButton#launchGameBtn:hover,
 QPushButton#saveIniBtn:hover,
 QPushButton#applyGraphicsBtn:hover,
-QPushButton#installModBtn:hover {
+QPushButton#installModBtn:hover,
+QPushButton#installReshadeOptionsBtn:hover {
     background-color: rgba(182, 34, 46, 245);
 }
 
@@ -273,4 +275,27 @@ QStatusBar {
     background-color: rgba(16, 9, 12, 205);
     color: #d6c3b4;
     border-top: 1px solid rgba(176, 56, 64, 90);
+}
+
+QTabWidget::pane {
+    background-color: rgba(20, 12, 15, 205);
+    border: 1px solid rgba(176, 56, 64, 110);
+    border-radius: 6px;
+}
+
+QTabBar::tab {
+    background-color: rgba(40, 20, 24, 215);
+    color: #d6c3b4;
+    border: 1px solid rgba(176, 66, 74, 100);
+    border-bottom: none;
+    border-top-left-radius: 5px;
+    border-top-right-radius: 5px;
+    padding: 6px 14px;
+    margin-right: 4px;
+}
+
+QTabBar::tab:selected {
+    background-color: rgba(132, 28, 37, 238);
+    color: #ffffff;
+    border-color: #e05660;
 }

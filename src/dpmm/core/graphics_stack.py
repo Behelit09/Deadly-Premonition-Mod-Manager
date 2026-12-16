@@ -891,6 +891,12 @@ def cleanup_game_install(cfg: ManagerConfig, paths: AppPaths) -> FullCleanupRepo
             if rel_name not in report.removed_files:
                 report.removed_files.append(rel_name)
 
+    for addon_file in sorted(game_dir.glob("*.addon32")):
+        if addon_file.is_file() or addon_file.is_symlink():
+            addon_file.unlink()
+            if addon_file.name not in report.removed_files:
+                report.removed_files.append(addon_file.name)
+
     rs_shaders = game_dir / "reshade-shaders"
     if rs_shaders.is_symlink():
         rs_shaders.unlink()

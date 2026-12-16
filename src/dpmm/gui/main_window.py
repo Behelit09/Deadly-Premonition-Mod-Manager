@@ -35,7 +35,12 @@ from dpmm.core.deployer import (
     uninstall_mod,
 )
 from dpmm.core.github_client import DEFAULT_CATALOG_URL, CatalogEntry, ReleaseInfo
-from dpmm.core.graphics_stack import install_default_zachfix, launch_game, safe_asset_filename
+from dpmm.core.graphics_stack import (
+    install_default_zachfix,
+    is_reshade_installed,
+    launch_game,
+    safe_asset_filename,
+)
 from dpmm.core.mod_installer import (
     check_mod_updates,
     make_unique_mod_id,
@@ -43,6 +48,7 @@ from dpmm.core.mod_installer import (
 )
 from dpmm.gui.ini_dialog import IniSettingsDialog
 from dpmm.gui.log_dialog import LogDialog
+from dpmm.gui.reshade_options_dialog import ReShadeOptionsDialog
 from dpmm.gui.save_dialog import SaveManagerDialog
 from dpmm.gui.save_watcher import SaveBackupWatcher
 from dpmm.gui.setup_dialog import SetupDialog
@@ -107,6 +113,7 @@ class MainWindow(QMainWindow):
         self.sidebarWidget = self.findChild(QWidget, "sidebarWidget")
         self.navMyModsBtn = self.findChild(QPushButton, "navMyModsBtn")
         self.navBrowseModsBtn = self.findChild(QPushButton, "navBrowseModsBtn")
+        self.openReshadeOptionsBtn = self.findChild(QPushButton, "openReshadeOptionsBtn")
         self.openLogBtn = self.findChild(QPushButton, "openLogBtn")
         self.openSetupBtn = self.findChild(QPushButton, "openSetupBtn")
         self.openSaveManagerBtn = self.findChild(QPushButton, "openSaveManagerBtn")
@@ -138,6 +145,7 @@ class MainWindow(QMainWindow):
         self._configure_save_watcher()
 
         self._connect_signals()
+        self._refresh_reshade_options_button()
         self._refresh_mods_list()
 
     def _configure_save_watcher(self) -> None:
@@ -248,6 +256,8 @@ class MainWindow(QMainWindow):
             self.navMyModsBtn.clicked.connect(self._show_my_mods_page)
         if self.navBrowseModsBtn is not None:
             self.navBrowseModsBtn.clicked.connect(self._show_browse_mods_page)
+        if self.openReshadeOptionsBtn is not None:
+            self.openReshadeOptionsBtn.clicked.connect(self.open_reshade_options_dialog)
         if self.openLogBtn is not None:
             self.openLogBtn.clicked.connect(self.open_log_dialog)
         if self.openSetupBtn is not None:
@@ -318,7 +328,26 @@ class MainWindow(QMainWindow):
         if self._log_dialog is not None:
             new_gdir = Path(self.cfg.game_dir) if game_detect.validate_game_dir(self.cfg.game_dir) else None
             self._log_dialog.set_game_dir(new_gdir)
+        self._refresh_reshade_options_button()
         self._refresh_mods_list()
+
+    def _refresh_reshade_options_button(self) -> None:
+        if self.openReshadeOptionsBtn is None:
+            return
+        gdir_valid = game_detect.validate_game_dir(self.cfg.game_dir)
+        installed = bool(
+            gdir_valid
+            and is_reshade_installed(
+                Path(self.cfg.game_dir),
+                self.cfg.graphics_api,
+                self.cfg.reshade_enabled,
+            )
+        )
+        self.openReshadeOptionsBtn.setEnabled(installed)
+
+    def open_reshade_options_dialog(self) -> None:
+        dlg = ReShadeOptionsDialog(self.paths, self.cfg, gh=self._gh, parent=self)
+        dlg.exec()
 
     def open_log_dialog(self, *, enable_dbwin: bool = True) -> LogDialog:
         if self._log_dialog is None:

@@ -101,6 +101,13 @@
         </spacer>
        </item>
        <item>
+        <widget class="QPushButton" name="openReshadeOptionsBtn">
+         <property name="text">
+          <string>ReShade Options</string>
+         </property>
+        </widget>
+       </item>
+       <item>
         <widget class="QPushButton" name="openLogBtn">
          <property name="text">
           <string>Log</string>

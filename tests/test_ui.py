@@ -1488,3 +1488,115 @@ def test_beta058_gist_catalog_force_refresh_and_repo_update_tracking(
     assert cfg.mods[0].source == "github:Behelit09/Deadly-Premonition-The-Director-s-Cut-MapFix"
     assert (gdir / "scripts" / "MapFix.asi").read_bytes() == b"MAPFIX"
 
+
+def test_v070_reshade_options_button_enablement_and_dialog_install(
+    qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QCheckBox, QDialog, QVBoxLayout
+    from dpmm.core.graphics_stack import install_reshade_to_game
+    from dpmm.core.reshade_options import ADDONS_INI_URL, EFFECT_PACKAGES_INI_URL
+
+    paths = _make_isolated_paths(tmp_path)
+    gdir = tmp_path / "game"
+    gdir.mkdir()
+    (gdir / "DP.exe").write_bytes(_make_minimal_pe32())
+    (paths.mods_source_dir / "ReShade_Setup_6.8.0_Addon.exe").write_bytes(
+        _make_zip_bytes(
+            {
+                "ReShade32.dll": b"RS32",
+                "ReShade32.json": b'{"layer": {"name": "VK_LAYER_reshade"}}',
+            }
+        )
+    )
+
+    slim_zip = _make_zip_bytes(
+        {
+            "reshade-shaders-slim/Shaders/DisplayDepth.fx": b"// dd",
+            "reshade-shaders-slim/Textures/lut.png": b"LUT",
+        }
+    )
+    eff_ini = (
+        "[00]\n"
+        "Enabled=1\n"
+        "Required=1\n"
+        "PackageName=Standard effects\n"
+        "PackageDescription=Core utility shaders\n"
+        "InstallPath=.\\reshade-shaders\\Shaders\n"
+        "TextureInstallPath=.\\reshade-shaders\\Textures\n"
+        "DownloadUrl=https://dl.test/slim.zip\n"
+        "[01]\n"
+        "PackageName=OptionalFX\n"
+        "PackageDescription=Extra shaders\n"
+        "DownloadUrl=https://dl.test/opt.zip\n"
+    )
+    addons_ini = (
+        "[00]\n"
+        "PackageName=Swap chain override\n"
+        "PackageDescription=Windowed override\n"
+        "DownloadUrl32=https://dl.test/swapchain_override.addon32\n"
+    )
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == EFFECT_PACKAGES_INI_URL:
+            return httpx.Response(200, text=eff_ini)
+        if url == ADDONS_INI_URL:
+            return httpx.Response(200, text=addons_ini)
+        if url == "https://dl.test/slim.zip":
+            return httpx.Response(200, content=slim_zip)
+        if url == "https://dl.test/swapchain_override.addon32":
+            return httpx.Response(200, content=b"ADDON32_DATA")
+        return httpx.Response(404)
+
+    gh = GitHubClient(paths.cache_dir, client=httpx.Client(transport=httpx.MockTransport(_handler)))
+    cfg = ManagerConfig(game_dir=str(gdir), graphics_api="vulkan", reshade_enabled=False, first_run_completed=True)
+    win = MainWindow(paths, cfg=cfg, gh=gh)
+    qtbot.addWidget(win)
+    win.show()
+
+    # Button placement above Setup and initially disabled when ReShade is not installed
+    sidebar_layout = win.findChild(QVBoxLayout, "sidebarLayout")
+    assert sidebar_layout is not None
+    btn_names = [
+        sidebar_layout.itemAt(i).widget().objectName()
+        for i in range(sidebar_layout.count())
+        if sidebar_layout.itemAt(i).widget() is not None
+    ]
+    assert btn_names.index("openReshadeOptionsBtn") < btn_names.index("openSetupBtn")
+    assert win.openReshadeOptionsBtn is not None and not win.openReshadeOptionsBtn.isEnabled()
+
+    # Install ReShade -> ReShade Options button activates
+    install_reshade_to_game(gdir, paths, "vulkan")
+    cfg.reshade_enabled = True
+    win._refresh_reshade_options_button()
+    assert win.openReshadeOptionsBtn.isEnabled()
+
+    info_popups: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda _p, title, txt, *a: (info_popups.append((title, txt)), QMessageBox.StandardButton.Ok)[1],
+    )
+
+    def _drive_reshade_options() -> None:
+        for w in QApplication.topLevelWidgets():
+            if isinstance(w, QDialog) and w.isVisible() and w.objectName() == "reshadeOptionsDialog":
+                eff0 = w.findChild(QCheckBox, "effectCheck_00")
+                eff1 = w.findChild(QCheckBox, "effectCheck_01")
+                addon0 = w.findChild(QCheckBox, "addonCheck_00")
+                inst_btn = w.findChild(QPushButton, "installReshadeOptionsBtn")
+                assert eff0 is not None and eff1 is not None and addon0 is not None and inst_btn is not None
+                assert eff0.isChecked() and not eff1.isChecked() and not addon0.isChecked()
+                addon0.setChecked(True)
+                inst_btn.click()
+
+    QTimer.singleShot(20, _drive_reshade_options)
+    win.openReshadeOptionsBtn.click()
+
+    assert (gdir / "reshade-shaders" / "Shaders" / "DisplayDepth.fx").read_bytes() == b"// dd"
+    assert (gdir / "reshade-shaders" / "Textures" / "lut.png").read_bytes() == b"LUT"
+    assert (gdir / "swapchain_override.addon32").read_bytes() == b"ADDON32_DATA"
+    assert any(title == "ReShade Options Installed" for title, _ in info_popups)
+
+
