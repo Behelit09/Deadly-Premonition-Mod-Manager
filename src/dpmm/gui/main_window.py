@@ -795,6 +795,8 @@ class MainWindow(QMainWindow):
             hint = row_widget.sizeHint()
             item.setSizeHint(QSize(hint.width(), max(hint.height() + 10, 48)))
             self.catalogListWidget.setItemWidget(item, row_widget)
+        if force_refresh:
+            self._set_status(f"Refreshed catalog ({len(entries)} mod(s)).")
 
     def _install_catalog_entry(self, entry: CatalogEntry) -> None:
         client, owns = self._get_gh_client()

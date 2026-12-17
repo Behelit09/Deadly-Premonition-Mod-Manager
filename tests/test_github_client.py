@@ -142,6 +142,43 @@ def test_fetch_catalog_shorthand_stale_preference_and_html_rejection(tmp_path: P
         client.close()
 
 
+def test_fetch_catalog_force_refresh_bypasses_cdn_and_etag(tmp_path: Path) -> None:
+    seen: list[tuple[str, str | None, str | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(
+            (
+                str(request.url),
+                request.headers.get("if-none-match"),
+                request.headers.get("cache-control"),
+            )
+        )
+        if "cb=" in str(request.url):
+            return httpx.Response(
+                200,
+                json=[
+                    {"id": "zachfix", "name": "ZachFix", "repo": "h714je/ZachFix"},
+                    {"id": "crashfix", "name": "CrashFix", "repo": "Behelit09/DeadlyPremonition-CrashFix"},
+                ],
+            )
+        return httpx.Response(
+            200,
+            headers={"ETag": '"etag-v1"'},
+            json=[{"id": "zachfix", "name": "ZachFix", "repo": "h714je/ZachFix"}],
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        gh = GitHubClient(tmp_path / "cache", client=client, cache_ttl_seconds=3600.0)
+        first = gh.fetch_catalog(DEFAULT_CATALOG_URL)
+        assert [e.id for e in first] == ["zachfix"]
+
+        refreshed = gh.fetch_catalog(DEFAULT_CATALOG_URL, force_refresh=True)
+        assert [e.id for e in refreshed] == ["zachfix", "crashfix"]
+        assert "cb=" in seen[-1][0]
+        assert seen[-1][1] is None
+        assert seen[-1][2] == "no-cache"
+
+
 def test_invalid_repo_rejected(tmp_path: Path) -> None:
     fallback = _repo_root() / "assets" / "catalog.json"
     with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404))) as client:

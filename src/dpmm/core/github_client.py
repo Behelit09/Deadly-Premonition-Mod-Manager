@@ -611,12 +611,21 @@ class GitHubClient:
             return cached_entries
 
         headers: dict[str, str] = {}
-        if cached_etag:
+        if force_refresh:
+            headers["Cache-Control"] = "no-cache"
+            headers["Pragma"] = "no-cache"
+        elif cached_etag:
             headers["If-None-Match"] = cached_etag
 
         try:
-            resp = self._client.get(url, headers=headers)
-            if resp.status_code == 304 and cached_entries is not None:
+            host = (urlparse(url).hostname or "").casefold()
+            if force_refresh and host in ("gist.githubusercontent.com", "raw.githubusercontent.com"):
+                resp = self._client.get(url, headers=headers, params={"cb": str(time.time_ns())})
+                if resp.status_code in (400, 404):
+                    resp = self._client.get(url, headers=headers)
+            else:
+                resp = self._client.get(url, headers=headers)
+            if not force_refresh and resp.status_code == 304 and cached_entries is not None:
                 with _path_lock(cache_file):
                     os.utime(cache_file, None)
                 return cached_entries
